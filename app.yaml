@@ -10,4 +10,4 @@ modules:
   - design
 dependencies:
   - WhisperKit 1.2.0
-status: draft # draft | testflight | review | live
+status: testflight # draft | testflight | review | live
