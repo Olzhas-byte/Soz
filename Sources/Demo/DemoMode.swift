@@ -50,6 +50,25 @@ enum DemoMode {
     }
 }
 
+/// `-demo selftest -audio <path> -lang <code>`: runs GigaAM on a file and prints one SELFTEST line.
+struct SelfTestView: View {
+    var body: some View {
+        Text(verbatim: "Self-test")
+            .task {
+                let defaults = UserDefaults.standard
+                let audio = URL(fileURLWithPath: defaults.string(forKey: "audio") ?? "")
+                do {
+                    let report = try await SpeechEngine.selfTest(audio: audio, language: defaults.string(forKey: "lang"))
+                    print("SELFTEST OK \(report)")
+                } catch {
+                    print("SELFTEST FAIL \(error)")
+                }
+                fflush(stdout)
+                exit(0)
+            }
+    }
+}
+
 struct DemoRootView: View {
     let screen: String
 
@@ -58,6 +77,8 @@ struct DemoRootView: View {
 
     var body: some View {
         switch screen {
+        case "selftest":
+            SelfTestView()
         case "detail":
             NavigationStack {
                 if recordings.count > 2 {

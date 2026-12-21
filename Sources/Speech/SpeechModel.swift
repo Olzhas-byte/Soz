@@ -21,7 +21,7 @@ enum SpeechLanguage: String, CaseIterable, Identifiable {
 /// Speech models the app can install.
 /// Whisper raw values are folder names in `argmaxinc/whisperkit-coreml`;
 /// the GigaAM raw value is the file name without `.gguf`.
-enum SpeechModel: String {
+enum SpeechModel: String, CaseIterable {
     case baseEnglish = "openai_whisper-base.en"
     case base = "openai_whisper-base"
     case small = "openai_whisper-small"

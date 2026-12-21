@@ -25,6 +25,7 @@ final class SpeechEngine: ObservableObject {
 
     private var runner: Runner?
     private var isTranscribing = false
+    private var isInstalling = false
     private let supportedModels: Set<String>
     private let defaults = UserDefaults.standard
     private let log = FactoryCore.Log(category: "speech")
@@ -32,6 +33,9 @@ final class SpeechEngine: ObservableObject {
     private static let languagesKey = "speechLanguages"
     private static let installedModelKey = "installedSpeechModel"
     private static let preferWhisperKey = "preferWhisper"
+    /// Set while a model is loading. Still set at the next launch means iOS closed the app mid-load.
+    private static let loadingModelKey = "loadingSpeechModel"
+    private static let interruptedLoadsKey = "interruptedModelLoads"
 
     init() {
         supportedModels = Set(WhisperKit.recommendedModels().supported)
@@ -96,8 +100,27 @@ final class SpeechEngine: ObservableObject {
             defaults.removeObject(forKey: Self.installedModelKey)
             return
         }
+
+        let interrupted = defaults.string(forKey: Self.loadingModelKey)
+        defaults.removeObject(forKey: Self.loadingModelKey)
+        let interruptedMessage = String(localized: "The model did not start last time: this iPhone may be short of memory. Close other apps and try again, or pick another model.")
+        if interrupted == model.rawValue {
+            // Once can be the user closing the app; twice in a row would be a crash loop.
+            let count = defaults.integer(forKey: Self.interruptedLoadsKey) + 1
+            defaults.set(count, forKey: Self.interruptedLoadsKey)
+            if count >= 2 {
+                defaults.set(0, forKey: Self.interruptedLoadsKey)
+                state = .failed(interruptedMessage)
+                return
+            }
+        }
+
         do {
             try await load(model, at: location)
+            if let interrupted, interrupted != model.rawValue {
+                // Switching to another model was cut short; the previous one still works.
+                state = .failed(interruptedMessage)
+            }
         } catch {
             log.error("load failed: \(error.localizedDescription)")
             state = .failed(String(localized: "Could not load the model. Try downloading it again."))
@@ -106,20 +129,27 @@ final class SpeechEngine: ObservableObject {
 
     /// Downloads and loads the model for the current choices, then removes the previous one.
     func install() async {
-        guard !isBusy, !languages.isEmpty else { return }
+        guard !isBusy, !isInstalling, !languages.isEmpty else { return }
+        isInstalling = true
+        defer { isInstalling = false }
         let model = requiredModel
-        let previous = installedModel
         state = .downloading(0)
         do {
             let location = try await download(model)
-            // Two large models do not fit in memory together.
+            // Two large models do not fit in memory together: let the current
+            // recording finish, then unload the old model before loading the new one.
+            state = .loading
+            while isTranscribing {
+                try await Task.sleep(for: .milliseconds(200))
+            }
             runner = nil
             isReady = false
             try await load(model, at: location)
             installedModel = model
             defaults.set(model.rawValue, forKey: Self.installedModelKey)
-            if let previous, previous != model {
-                try? FileManager.default.removeItem(at: Self.location(of: previous))
+            // Also clears models left behind by an interrupted switch.
+            for other in SpeechModel.allCases where other != model {
+                try? FileManager.default.removeItem(at: Self.location(of: other))
             }
             Analytics.shared.track("model_installed", properties: ["model": model.rawValue])
         } catch {
@@ -142,7 +172,7 @@ final class SpeechEngine: ObservableObject {
             recording.status = .waiting
         }
 
-        while let next = fetchAll(in: context).first(where: { $0.status == .waiting }) {
+        while !isInstalling || state != .loading, let next = fetchAll(in: context).first(where: { $0.status == .waiting }) {
             next.status = .transcribing
             try? context.save()
             let url = next.fileURL
@@ -204,6 +234,8 @@ final class SpeechEngine: ObservableObject {
 
     private func load(_ model: SpeechModel, at location: URL) async throws {
         state = .loading
+        defaults.set(model.rawValue, forKey: Self.loadingModelKey)
+        defer { defaults.removeObject(forKey: Self.loadingModelKey) }
         do {
             if model.isGiga {
                 runner = try await Self.makeGiga(path: location.path)
@@ -212,6 +244,7 @@ final class SpeechEngine: ObservableObject {
             }
             isReady = true
             state = .idle
+            defaults.set(0, forKey: Self.interruptedLoadsKey)
         } catch {
             state = .idle
             throw error
@@ -280,6 +313,40 @@ final class SpeechEngine: ObservableObject {
             return transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
+
+    #if DEBUG
+    /// Downloads GigaAM, transcribes one file and reports speed and memory. For the CI self-test.
+    static func selfTest(audio: URL, language: String?) async throws -> String {
+        let destination = location(of: .giga)
+        let downloader = ModelDownloader(destination: destination, expectedBytes: SpeechModel.gigaBytes) { _ in }
+        try await downloader.download(from: SpeechModel.gigaURL)
+        guard try await checksum(of: destination) == SpeechModel.gigaSHA256 else {
+            throw ModelDownloader.Failure.corrupted
+        }
+        let loadStart = Date()
+        let runner = try await makeGiga(path: destination.path)
+        let loaded = Date()
+        let text = try await transcribe(runner, url: audio, language: language)
+        let finished = Date()
+        var backend = ""
+        if case .giga(let model) = runner.engine { backend = model.backend }
+        return String(
+            format: "backend=%@ load=%.1fs run=%.1fs memory=%.0fMB text=%@",
+            backend, loaded.timeIntervalSince(loadStart), finished.timeIntervalSince(loaded), memoryMegabytes(), text
+        )
+    }
+
+    private static func memoryMegabytes() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Double(info.ledger_phys_footprint_peak) / 1_048_576 : -1
+    }
+    #endif
 
     // MARK: - Files
 
