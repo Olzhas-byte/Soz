@@ -1,0 +1,23 @@
+{
+  "category": "PRODUCTIVITY",
+  "secondaryCategory": "UTILITIES",
+  "version": "1.0.0",
+  "privacyPolicyUrl": "https://olzhas-byte.github.io/Soz/privacy.html",
+  "supportUrl": "https://olzhas-byte.github.io/Soz/",
+  "locales": {
+    "en-US": {
+      "name": "Soz: Voice to Text",
+      "subtitle": "Offline voice notes to text",
+      "keywords": "voice recorder,transcribe,dictation,speech to text,memo,whisper,offline,audio,notes,russian,kazakh",
+      "promotionalText": "Speak, and read it a moment later. Recognition runs on your iPhone, with no account and no cloud.",
+      "description": "Soz is a voice recorder that turns what you say into text, right on your iPhone.\n\nTap the red button and talk. When you stop, the recording is transcribed on the device itself. Nothing is uploaded: your voice and your text stay with you.\n\nWHAT IT DOES\n• Records voice notes with one tap, also with the screen locked\n• Turns every recording into text automatically\n• Understands English, Russian and Kazakh\n• Searches across the text of all your recordings\n• Plays back the audio, copies and shares the text or the audio file\n\nPRIVATE BY DESIGN\n• Speech recognition runs on your iPhone, powered by the open Whisper model\n• No account, no sign-up, no ads, no tracking\n• Works without the internet after the first setup\n\nGOOD TO KNOW\nOn first launch you pick your languages and the app downloads a speech model once. The size depends on the languages: from about 150 MB for English to about 630 MB for Russian or Kazakh. Wi-Fi is recommended. After that everything works offline.\n\nSoz means “word” in Kazakh."
+    },
+    "ru": {
+      "name": "Soz: голос в текст",
+      "subtitle": "Диктофон с расшифровкой",
+      "keywords": "диктофон,расшифровка,голос в текст,транскрибация,запись,заметки,речь,офлайн,аудио,whisper,казахский",
+      "promotionalText": "Скажите вслух и через мгновение прочитайте. Распознавание идёт на самом iPhone, без аккаунта и облака.",
+      "description": "Soz — диктофон, который превращает сказанное в текст прямо на вашем iPhone.\n\nНажмите красную кнопку и говорите. Когда вы остановите запись, она расшифруется на самом устройстве. Ничего никуда не отправляется: голос и текст остаются у вас.\n\nЧТО УМЕЕТ\n• Записывает голосовые заметки одним нажатием, в том числе с заблокированным экраном\n• Автоматически превращает каждую запись в текст\n• Понимает русский, английский и казахский\n• Ищет по тексту всех записей\n• Проигрывает аудио, копирует текст, делится текстом или аудиофайлом\n\nПРИВАТНОСТЬ\n• Распознавание речи работает на iPhone на открытой модели Whisper\n• Без аккаунта, регистрации, рекламы и слежки\n• После первой настройки работает без интернета\n\nПОЛЕЗНО ЗНАТЬ\nПри первом запуске вы выбираете языки, и приложение один раз скачивает модель распознавания. Размер зависит от языков: от 150 МБ для английского до 630 МБ для русского или казахского. Лучше качать по Wi-Fi. Дальше всё работает офлайн.\n\nSoz по-казахски значит «слово»."
+    }
+  }
+}

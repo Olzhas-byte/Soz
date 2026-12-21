@@ -46,9 +46,9 @@ enum SpeechModel: String {
         case .base:
             return String(localized: "A light model. This iPhone cannot run the more accurate one, so expect more mistakes.")
         case .small:
-            return String(localized: "A balanced model, good for Russian and English.")
+            return String(localized: "A lighter model. This iPhone cannot run the most accurate one, so expect some mistakes.")
         case .large:
-            return String(localized: "The most accurate model. Kazakh needs it. Wi-Fi is recommended.")
+            return String(localized: "The most accurate model. Wi-Fi is recommended.")
         }
     }
 
@@ -56,10 +56,9 @@ enum SpeechModel: String {
     /// `supported` is the list of model names this device can run.
     static func best(for languages: Set<SpeechLanguage>, supported: Set<String>) -> SpeechModel {
         let wanted: SpeechModel
-        if languages.contains(.kazakh) {
+        // The small model garbles real Russian speech, so Russian gets the large one too.
+        if languages.contains(.kazakh) || languages.contains(.russian) {
             wanted = .large
-        } else if languages.contains(.russian) {
-            wanted = .small
         } else {
             wanted = .baseEnglish
         }
