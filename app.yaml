@@ -14,4 +14,4 @@ modules:
 dependencies:
   - WhisperKit 1.2.0
   - transcribe.cpp 0.6.0
-status: testflight # draft | testflight | review | live
+status: review # draft | testflight | review | live
