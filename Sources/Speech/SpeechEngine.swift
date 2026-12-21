@@ -50,6 +50,24 @@ final class SpeechEngine: ObservableObject {
         }
         installedModel = defaults.string(forKey: Self.installedModelKey).flatMap(SpeechModel.init(rawValue:))
         preferWhisper = defaults.bool(forKey: Self.preferWhisperKey)
+        Self.clearTemporaryFiles()
+    }
+
+    /// Half-finished downloads and model conversions stay in the temporary folder
+    /// when iOS closes the app; nothing there is needed at launch.
+    private static func clearTemporaryFiles() {
+        let manager = FileManager.default
+        let items = (try? manager.contentsOfDirectory(at: manager.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+        for item in items {
+            try? manager.removeItem(at: item)
+        }
+    }
+
+    /// Deletes every downloaded model except the listed ones.
+    private static func removeModels(except kept: [SpeechModel]) {
+        for model in SpeechModel.allCases where !kept.contains(model) {
+            try? FileManager.default.removeItem(at: location(of: model))
+        }
     }
 
     var isBusy: Bool {
@@ -135,6 +153,8 @@ final class SpeechEngine: ObservableObject {
         let model = requiredModel
         state = .downloading(0)
         do {
+            // Free the space of models left behind by an interrupted switch.
+            Self.removeModels(except: [model, installedModel].compactMap { $0 })
             let location = try await download(model)
             // Two large models do not fit in memory together: let the current
             // recording finish, then unload the old model before loading the new one.
@@ -147,10 +167,7 @@ final class SpeechEngine: ObservableObject {
             try await load(model, at: location)
             installedModel = model
             defaults.set(model.rawValue, forKey: Self.installedModelKey)
-            // Also clears models left behind by an interrupted switch.
-            for other in SpeechModel.allCases where other != model {
-                try? FileManager.default.removeItem(at: Self.location(of: other))
-            }
+            Self.removeModels(except: [model])
             Analytics.shared.track("model_installed", properties: ["model": model.rawValue])
         } catch {
             log.error("install failed: \(error.localizedDescription)")
