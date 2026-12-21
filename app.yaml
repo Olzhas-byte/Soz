@@ -1,0 +1,13 @@
+# Паспорт приложения. Его читают Claude и CI.
+name: Soz
+display_name: "Soz"
+bundle_id: com.olzhasbyte.soz
+design: minimal
+factory_kit: 0.1.0
+modules:
+  - core
+  - analytics
+  - design
+dependencies:
+  - WhisperKit 1.2.0
+status: draft # draft | testflight | review | live

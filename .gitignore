@@ -1,0 +1,15 @@
+# Generated on CI by XcodeGen
+*.xcodeproj
+Config/Info.plist
+
+.build/
+DerivedData/
+build/
+*.ipa
+*.xcarchive
+*.p8
+*.p12
+*.mobileprovision
+.env
+.DS_Store
+.swiftpm/
