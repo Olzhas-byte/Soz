@@ -2,6 +2,9 @@
 name: Soz
 display_name: "Soz"
 bundle_id: com.olzhasbyte.soz
+extensions:
+  - target: SozWidgets
+    bundle_id: com.olzhasbyte.soz.widgets
 design: minimal
 factory_kit: 0.1.0
 modules:
@@ -10,4 +13,5 @@ modules:
   - design
 dependencies:
   - WhisperKit 1.2.0
+  - transcribe.cpp 0.6.0
 status: testflight # draft | testflight | review | live

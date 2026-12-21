@@ -25,6 +25,7 @@ struct SozApp: App {
                 .environmentObject(engine)
                 .theme(AppContent.theme)
                 .preferredColorScheme(.dark)
+                .onOpenURL { RecordingRequest.shared.handle($0) }
         }
         .modelContainer(container)
     }
@@ -54,6 +55,8 @@ struct RootView: View {
             } else {
                 NavigationStack {
                     LanguageSetupView(isFirstRun: true) {
+                        // A widget tap from before the setup must not start a surprise recording.
+                        RecordingRequest.shared.isPending = false
                         didFinishSetup = true
                     }
                 }

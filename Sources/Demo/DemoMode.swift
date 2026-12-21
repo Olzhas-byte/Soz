@@ -77,6 +77,13 @@ struct DemoRootView: View {
 
     var body: some View {
         switch screen {
+        case "widget":
+            RecordWidgetView()
+                .padding(16)
+                .frame(width: 170, height: 170)
+                .background(RecordWidgetView.background, in: RoundedRectangle(cornerRadius: 28))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(white: 0.35))
         case "selftest":
             SelfTestView()
         case "detail":

@@ -24,6 +24,7 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - Shared
     info:
       path: Config/Info.plist
       properties:
@@ -36,6 +37,9 @@ targets:
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
         NSMicrophoneUsageDescription: Soz records your voice to turn it into text right on this device.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.olzhasbyte.soz
+            CFBundleURLSchemes: [soz]
         UIBackgroundModes:
           - audio
         UISupportedInterfaceOrientations:
@@ -57,4 +61,30 @@ targets:
         product: WhisperKit
       - package: TranscribeCpp
         product: TranscribeCpp
+      - target: SozWidgets
     scheme: {}
+  SozWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - Shared
+    info:
+      path: Config/Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: Soz
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations:
+          - en
+          - ru
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.olzhasbyte.soz.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        APPLICATION_EXTENSION_API_ONLY: YES
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework

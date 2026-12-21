@@ -9,7 +9,10 @@ struct RecordingsListView: View {
     @EnvironmentObject private var engine: SpeechEngine
     @Query(sort: \Recording.createdAt, order: .reverse) private var recordings: [Recording]
 
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var request = RecordingRequest.shared
     @StateObject private var recorder = AudioRecorder()
+    @State private var path = NavigationPath()
     @State private var search = ""
     @State private var showSettings = false
     @State private var showRecorder = false
@@ -21,7 +24,7 @@ struct RecordingsListView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ZStack(alignment: .bottom) {
                 if recordings.isEmpty {
                     emptyState
@@ -48,9 +51,6 @@ struct RecordingsListView: View {
             .sheet(isPresented: $showSettings) {
                 SettingsView()
             }
-            .fullScreenCover(isPresented: $showRecorder) {
-                RecorderView(recorder: recorder, onStop: finishRecording, onCancel: cancelRecording)
-            }
             .alert("Microphone access is off", isPresented: $recorder.permissionDenied) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -59,6 +59,13 @@ struct RecordingsListView: View {
             .task(id: engine.isReady) {
                 await engine.transcribePending(in: context)
             }
+        }
+        // On the stack, not the list: these must also work while a recording is open.
+        .fullScreenCover(isPresented: $showRecorder) {
+            RecorderView(recorder: recorder, onStop: finishRecording, onCancel: cancelRecording)
+        }
+        .task(id: request.isPending && scenePhase == .active) {
+            await startRequestedRecording()
         }
     }
 
@@ -104,10 +111,7 @@ struct RecordingsListView: View {
     private var recordButton: some View {
         Button {
             Task {
-                if await recorder.start() {
-                    Analytics.shared.track("recording_started")
-                    showRecorder = true
-                }
+                await startRecording()
             }
         } label: {
             Image(systemName: "mic.fill")
@@ -119,6 +123,30 @@ struct RecordingsListView: View {
         }
         .accessibilityLabel(Text("Record"))
         .padding(.bottom, 20)
+    }
+
+    private func startRecording() async {
+        guard !showRecorder else { return }
+        if await recorder.start() {
+            Analytics.shared.track("recording_started")
+            showRecorder = true
+        }
+    }
+
+    /// A widget, the Action button or Siri asked to record: go to the list and start.
+    private func startRequestedRecording() async {
+        guard request.isPending, scenePhase == .active else { return }
+        if showSettings || !path.isEmpty {
+            showSettings = false
+            path = NavigationPath()
+            // The recorder cannot be presented until the closing screen is gone.
+            try? await Task.sleep(for: .milliseconds(700))
+        }
+        // Not tied to this task: clearing the request cancels it.
+        Task {
+            await startRecording()
+        }
+        request.isPending = false
     }
 
     private func finishRecording() {

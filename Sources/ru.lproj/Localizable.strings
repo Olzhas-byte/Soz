@@ -48,3 +48,5 @@
 "Could not download the model. Check the internet connection and try again." = "Не удалось скачать модель. Проверьте интернет и попробуйте ещё раз.";
 "GigaAM: the most accurate for Russian and Kazakh, adds punctuation. Wi-Fi is recommended." = "GigaAM: самая точная для русского и казахского, сама ставит знаки препинания. Лучше качать по Wi-Fi.";
 "The model did not start last time: this iPhone may be short of memory. Close other apps and try again." = "В прошлый раз модель не запустилась: возможно, на iPhone не хватило памяти. Закройте другие приложения и попробуйте снова.";
+"Start recording" = "Начать запись";
+"Opens Soz and starts recording right away." = "Открывает Soz и сразу начинает запись.";

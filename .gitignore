@@ -1,6 +1,7 @@
 # Generated on CI by XcodeGen
 *.xcodeproj
 Config/Info.plist
+Config/Widgets-Info.plist
 
 .build/
 DerivedData/
