@@ -13,3 +13,6 @@ build/
 .env
 .DS_Store
 .swiftpm/
+
+# Fetched on CI by scripts/prepare.sh
+Vendor/

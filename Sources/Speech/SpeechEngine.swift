@@ -1,11 +1,13 @@
 import Foundation
 import SwiftData
+import TranscribeCpp
 import WhisperKit
 import FactoryAnalytics
 import FactoryCore
 
-/// Owns the on-device Whisper model: language choice, download, loading and
+/// Owns the on-device speech model: language choice, download, loading and
 /// the queue that turns waiting recordings into text.
+/// Two engines sit behind it: GigaAM through transcribe.cpp and Whisper through WhisperKit.
 @MainActor
 final class SpeechEngine: ObservableObject {
     enum State: Equatable {
@@ -19,8 +21,9 @@ final class SpeechEngine: ObservableObject {
     @Published private(set) var isReady = false
     @Published private(set) var languages: Set<SpeechLanguage>
     @Published private(set) var installedModel: SpeechModel?
+    @Published private(set) var preferWhisper: Bool
 
-    private var whisper: WhisperBox?
+    private var runner: Runner?
     private var isTranscribing = false
     private let supportedModels: Set<String>
     private let defaults = UserDefaults.standard
@@ -28,6 +31,7 @@ final class SpeechEngine: ObservableObject {
 
     private static let languagesKey = "speechLanguages"
     private static let installedModelKey = "installedSpeechModel"
+    private static let preferWhisperKey = "preferWhisper"
 
     init() {
         supportedModels = Set(WhisperKit.recommendedModels().supported)
@@ -41,6 +45,7 @@ final class SpeechEngine: ObservableObject {
             languages = guessed.isEmpty ? [.english] : guessed
         }
         installedModel = defaults.string(forKey: Self.installedModelKey).flatMap(SpeechModel.init(rawValue:))
+        preferWhisper = defaults.bool(forKey: Self.preferWhisperKey)
     }
 
     var isBusy: Bool {
@@ -50,9 +55,14 @@ final class SpeechEngine: ObservableObject {
         }
     }
 
-    /// The model the current language choice needs on this device.
+    /// The model the current choices need on this device.
     var requiredModel: SpeechModel {
-        SpeechModel.best(for: languages, supported: supportedModels)
+        SpeechModel.best(for: languages, supported: supportedModels, preferWhisper: preferWhisper)
+    }
+
+    /// Whether the user has a real choice between the two engines.
+    var canChooseEngine: Bool {
+        SpeechModel.deviceRunsGiga && (languages.contains(.russian) || languages.contains(.kazakh))
     }
 
     var languagesSummary: String {
@@ -72,56 +82,56 @@ final class SpeechEngine: ObservableObject {
         defaults.set(languages.map(\.rawValue), forKey: Self.languagesKey)
     }
 
+    func setPreferWhisper(_ value: Bool) {
+        preferWhisper = value
+        defaults.set(value, forKey: Self.preferWhisperKey)
+    }
+
     /// Loads the already installed model at launch. Does nothing when there is none.
     func prepare() async {
-        guard whisper == nil, !isBusy, let model = installedModel else { return }
-        let folder = Self.folder(for: model)
-        guard FileManager.default.fileExists(atPath: folder.path) else {
+        guard runner == nil, !isBusy, let model = installedModel else { return }
+        let location = Self.location(of: model)
+        guard FileManager.default.fileExists(atPath: location.path) else {
             installedModel = nil
             defaults.removeObject(forKey: Self.installedModelKey)
             return
         }
         do {
-            try await load(folder: folder)
+            try await load(model, at: location)
         } catch {
             log.error("load failed: \(error.localizedDescription)")
             state = .failed(String(localized: "Could not load the model. Try downloading it again."))
         }
     }
 
-    /// Downloads and loads the model for the chosen languages, then removes the previous one.
+    /// Downloads and loads the model for the current choices, then removes the previous one.
     func install() async {
         guard !isBusy, !languages.isEmpty else { return }
         let model = requiredModel
         let previous = installedModel
         state = .downloading(0)
         do {
-            let folder = try await WhisperKit.download(
-                variant: model.rawValue,
-                downloadBase: Self.modelsBase,
-                progressCallback: { [weak self] progress in
-                    let fraction = progress.fractionCompleted
-                    Task { @MainActor in
-                        self?.updateDownload(fraction)
-                    }
-                }
-            )
-            try await load(folder: folder)
+            let location = try await download(model)
+            // Two large models do not fit in memory together.
+            runner = nil
+            isReady = false
+            try await load(model, at: location)
             installedModel = model
             defaults.set(model.rawValue, forKey: Self.installedModelKey)
             if let previous, previous != model {
-                try? FileManager.default.removeItem(at: Self.folder(for: previous))
+                try? FileManager.default.removeItem(at: Self.location(of: previous))
             }
             Analytics.shared.track("model_installed", properties: ["model": model.rawValue])
         } catch {
             log.error("install failed: \(error.localizedDescription)")
             state = .failed(String(localized: "Could not download the model. Check the internet connection and try again."))
+            await prepare()
         }
     }
 
     /// Transcribes every waiting recording, oldest first. Safe to call repeatedly.
     func transcribePending(in context: ModelContext) async {
-        guard let whisper, !isTranscribing else { return }
+        guard let runner, !isTranscribing else { return }
         isTranscribing = true
         defer { isTranscribing = false }
 
@@ -135,10 +145,10 @@ final class SpeechEngine: ObservableObject {
         while let next = fetchAll(in: context).first(where: { $0.status == .waiting }) {
             next.status = .transcribing
             try? context.save()
-            let path = next.fileURL.path
+            let url = next.fileURL
 
             do {
-                let text = try await Self.transcribe(whisper, path: path, language: language)
+                let text = try await Self.transcribe(runner, url: url, language: language)
                 guard !next.isDeleted else { continue }
                 next.transcript = text
                 next.status = .done
@@ -163,10 +173,43 @@ final class SpeechEngine: ObservableObject {
         }
     }
 
-    private func load(folder: URL) async throws {
+    private func download(_ model: SpeechModel) async throws -> URL {
+        if model.isGiga {
+            let destination = Self.location(of: model)
+            let downloader = ModelDownloader(destination: destination, expectedBytes: SpeechModel.gigaBytes) { [weak self] fraction in
+                Task { @MainActor in
+                    self?.updateDownload(fraction)
+                }
+            }
+            try await downloader.download(from: SpeechModel.gigaURL)
+            state = .loading
+            let checksum = try await Self.checksum(of: destination)
+            guard checksum == SpeechModel.gigaSHA256 else {
+                try? FileManager.default.removeItem(at: destination)
+                throw ModelDownloader.Failure.corrupted
+            }
+            return destination
+        }
+        return try await WhisperKit.download(
+            variant: model.rawValue,
+            downloadBase: Self.modelsBase,
+            progressCallback: { [weak self] progress in
+                let fraction = progress.fractionCompleted
+                Task { @MainActor in
+                    self?.updateDownload(fraction)
+                }
+            }
+        )
+    }
+
+    private func load(_ model: SpeechModel, at location: URL) async throws {
         state = .loading
         do {
-            whisper = try await Self.makeWhisper(folderPath: folder.path, base: Self.modelsBase)
+            if model.isGiga {
+                runner = try await Self.makeGiga(path: location.path)
+            } else {
+                runner = try await Self.makeWhisper(folderPath: location.path, base: Self.modelsBase)
+            }
             isReady = true
             state = .idle
         } catch {
@@ -177,15 +220,20 @@ final class SpeechEngine: ObservableObject {
 
     // MARK: - Work off the main actor
 
-    /// WhisperKit is not Sendable; it is only ever used from one transcription at a time.
-    private final class WhisperBox: @unchecked Sendable {
-        let kit: WhisperKit
-        init(kit: WhisperKit) {
-            self.kit = kit
+    /// A loaded engine. Neither is Sendable; each is only ever used by one transcription at a time.
+    private final class Runner: @unchecked Sendable {
+        enum Engine {
+            case whisper(WhisperKit)
+            case giga(TranscribeCpp.Model)
+        }
+
+        let engine: Engine
+        init(_ engine: Engine) {
+            self.engine = engine
         }
     }
 
-    private nonisolated static func makeWhisper(folderPath: String, base: URL) async throws -> WhisperBox {
+    private nonisolated static func makeWhisper(folderPath: String, base: URL) async throws -> Runner {
         let config = WhisperKitConfig(
             downloadBase: base,
             modelFolder: folderPath,
@@ -195,21 +243,42 @@ final class SpeechEngine: ObservableObject {
             load: true,
             download: false
         )
-        return WhisperBox(kit: try await WhisperKit(config))
+        return Runner(.whisper(try await WhisperKit(config)))
     }
 
-    private nonisolated static func transcribe(_ box: WhisperBox, path: String, language: String?) async throws -> String {
-        let options = DecodingOptions(
-            language: language,
-            detectLanguage: language == nil,
-            skipSpecialTokens: true,
-            chunkingStrategy: .vad
-        )
-        let results = try await box.kit.transcribe(audioPath: path, decodeOptions: options)
-        return results
-            .map(\.text)
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    private nonisolated static func makeGiga(path: String) async throws -> Runner {
+        // The graphics chip first; plain processor if it cannot take the model.
+        do {
+            return Runner(.giga(try TranscribeCpp.Model(path: path, options: ModelOptions(backend: .auto))))
+        } catch {
+            return Runner(.giga(try TranscribeCpp.Model(path: path, options: ModelOptions(backend: .cpu))))
+        }
+    }
+
+    private nonisolated static func checksum(of url: URL) async throws -> String {
+        try ModelDownloader.sha256(of: url)
+    }
+
+    private nonisolated static func transcribe(_ runner: Runner, url: URL, language: String?) async throws -> String {
+        switch runner.engine {
+        case .whisper(let kit):
+            let options = DecodingOptions(
+                language: language,
+                detectLanguage: language == nil,
+                skipSpecialTokens: true,
+                chunkingStrategy: .vad
+            )
+            let results = try await kit.transcribe(audioPath: url.path, decodeOptions: options)
+            return results
+                .map(\.text)
+                .joined(separator: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        case .giga(let model):
+            let samples = try AudioDecoder.samples(from: url)
+            let session = try model.session()
+            let transcript = try session.run(samples, options: RunOptions(language: language))
+            return transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
     // MARK: - Files
@@ -227,8 +296,14 @@ final class SpeechEngine: ObservableObject {
         return base
     }
 
-    private static func folder(for model: SpeechModel) -> URL {
-        modelsBase
+    /// A folder for Whisper models, a single file for GigaAM.
+    private static func location(of model: SpeechModel) -> URL {
+        if model.isGiga {
+            return modelsBase
+                .appendingPathComponent("gguf", isDirectory: true)
+                .appendingPathComponent(model.rawValue + ".gguf")
+        }
+        return modelsBase
             .appendingPathComponent("models", isDirectory: true)
             .appendingPathComponent("argmaxinc", isDirectory: true)
             .appendingPathComponent("whisperkit-coreml", isDirectory: true)

@@ -43,6 +43,22 @@ struct LanguageSetupView: View {
                 }
                 .factoryCard()
 
+                if engine.canChooseEngine {
+                    Toggle(isOn: Binding(get: { engine.preferWhisper }, set: { engine.setPreferWhisper($0) })) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Use Whisper instead of GigaAM")
+                                .font(theme.font(.body))
+                                .foregroundStyle(theme.textPrimary)
+                            Text("For comparing the two models. GigaAM is usually more accurate.")
+                                .font(theme.font(.footnote))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                    }
+                    .tint(theme.accent)
+                    .disabled(engine.isBusy)
+                    .factoryCard()
+                }
+
                 statusBlock
 
                 if isFirstRun, !engine.isReady {

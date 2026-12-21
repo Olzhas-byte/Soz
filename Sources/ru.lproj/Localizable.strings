@@ -46,3 +46,6 @@
 "model is not downloaded" = "модель не скачана";
 "Could not load the model. Try downloading it again." = "Не удалось загрузить модель. Попробуйте скачать её заново.";
 "Could not download the model. Check the internet connection and try again." = "Не удалось скачать модель. Проверьте интернет и попробуйте ещё раз.";
+"GigaAM: the most accurate for Russian and Kazakh, adds punctuation. Wi-Fi is recommended." = "GigaAM: самая точная для русского и казахского, сама ставит знаки препинания. Лучше качать по Wi-Fi.";
+"Use Whisper instead of GigaAM" = "Whisper вместо GigaAM";
+"For comparing the two models. GigaAM is usually more accurate." = "Чтобы сравнить две модели. GigaAM обычно точнее.";

@@ -16,6 +16,8 @@ packages:
   WhisperKit:
     url: https://github.com/argmaxinc/argmax-oss-swift.git
     exactVersion: 1.2.0
+  TranscribeCpp:
+    path: Vendor/transcribe.cpp/bindings/swift
 targets:
   Soz:
     type: application
@@ -53,4 +55,6 @@ targets:
         product: FactoryDesign
       - package: WhisperKit
         product: WhisperKit
+      - package: TranscribeCpp
+        product: TranscribeCpp
     scheme: {}
