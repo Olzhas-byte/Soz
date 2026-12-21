@@ -59,6 +59,13 @@ final class AudioRecorder: ObservableObject {
         }
     }
 
+    #if DEBUG
+    func setDemo(elapsed: TimeInterval, levels: [Float]) {
+        self.elapsed = elapsed
+        self.levels = levels
+    }
+    #endif
+
     /// Stops and returns the saved file, or nil when nothing usable was recorded.
     func stop() -> (fileName: String, duration: TimeInterval)? {
         guard let recorder, let fileName else { return nil }

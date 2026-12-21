@@ -6,19 +6,40 @@ import FactoryDesign
 @main
 struct SozApp: App {
     @StateObject private var engine = SpeechEngine()
+    private let container: ModelContainer
 
     init() {
         Analytics.shared.add(ConsoleAnalyticsProvider())
+        #if DEBUG
+        if DemoMode.screen != nil {
+            container = DemoMode.makeContainer()
+            return
+        }
+        #endif
+        container = try! ModelContainer(for: Recording.self)
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            content
                 .environmentObject(engine)
                 .theme(AppContent.theme)
                 .preferredColorScheme(.dark)
         }
-        .modelContainer(for: Recording.self)
+        .modelContainer(container)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        #if DEBUG
+        if let screen = DemoMode.screen {
+            DemoRootView(screen: screen)
+        } else {
+            RootView()
+        }
+        #else
+        RootView()
+        #endif
     }
 }
 
