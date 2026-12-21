@@ -326,7 +326,7 @@ final class SpeechEngine: ObservableObject {
         case .giga(let model):
             let samples = try AudioDecoder.samples(from: url)
             let session = try model.session()
-            let transcript = try session.run(samples, options: RunOptions(language: language))
+            let transcript = try await session.run(samples, options: RunOptions(language: language))
             return transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
