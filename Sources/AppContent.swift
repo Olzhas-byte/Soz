@@ -18,7 +18,7 @@ enum AppContent {
 
     static let config = AppConfig(
         displayName: "Soz",
-        privacyPolicyURL: nil,
+        privacyPolicyURL: URL(string: "https://olzhas-byte.github.io/Soz/privacy.html"),
         termsURL: nil,
         supportEmail: nil
     )

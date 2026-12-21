@@ -77,6 +77,8 @@ struct DemoRootView: View {
 
     var body: some View {
         switch screen {
+        case "settings":
+            SettingsView()
         case "widget":
             RecordWidgetView()
                 .padding(16)

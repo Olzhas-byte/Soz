@@ -5,5 +5,7 @@ How to test:
 2. Tap the red microphone button, allow microphone access, say a few sentences and tap Stop.
 3. The text appears in the list a few seconds later. Tap a recording to play it, copy or share the text.
 
+4. Widgets: add the Soz widget to the Home Screen or Lock Screen, or the Record control to Control Center or the Action button. Tapping it opens the app and starts recording.
+
 The downloaded files are model weights (data only, no executable code), hosted on Hugging Face. Recordings and text never leave the device.
 The audio background mode is used so that a recording started by the user continues when the screen is locked.

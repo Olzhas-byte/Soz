@@ -35,6 +35,17 @@ struct SettingsView: View {
                         .foregroundStyle(theme.textSecondary)
                         .factoryCard()
 
+                    if let url = AppContent.config.privacyPolicyURL {
+                        Link(destination: url) {
+                            row("Privacy Policy", icon: "arrow.up.right")
+                        }
+                    }
+                    NavigationLink {
+                        LicensesView()
+                    } label: {
+                        row("Licenses", icon: "chevron.right")
+                    }
+
                     Text(String(localized: "Version") + " " + AppConfig.versionString)
                         .font(theme.font(.footnote))
                         .foregroundStyle(theme.textSecondary)
@@ -51,5 +62,17 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private func row(_ title: LocalizedStringKey, icon: String) -> some View {
+        HStack {
+            Text(title)
+                .font(theme.font(.body))
+                .foregroundStyle(theme.textPrimary)
+            Spacer()
+            Image(systemName: icon)
+                .foregroundStyle(theme.textSecondary)
+        }
+        .factoryCard()
     }
 }
