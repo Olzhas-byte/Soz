@@ -1,0 +1,9 @@
+Soz is an offline voice recorder that turns speech into text on the device. No account or sign-in is needed.
+
+How to test:
+1. On first launch pick a language and tap Download. The app downloads a speech recognition model once (about 150 MB for English, about 465 MB for Russian or Kazakh). Please use Wi-Fi.
+2. Tap the red microphone button, allow microphone access, say a few sentences and tap Stop.
+3. The text appears in the list a few seconds later. Tap a recording to play it, copy or share the text.
+
+The downloaded files are model weights (data only, no executable code), hosted on Hugging Face. Recordings and text never leave the device.
+The audio background mode is used so that a recording started by the user continues when the screen is locked.

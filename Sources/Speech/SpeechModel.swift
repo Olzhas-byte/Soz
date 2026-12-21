@@ -75,12 +75,11 @@ enum SpeechModel: String, CaseIterable {
     static func best(
         for languages: Set<SpeechLanguage>,
         supported: Set<String>,
-        preferWhisper: Bool,
         runsGiga: Bool = SpeechModel.deviceRunsGiga
     ) -> SpeechModel {
         let needsBig = languages.contains(.kazakh) || languages.contains(.russian)
         guard needsBig else { return .baseEnglish }
-        if runsGiga, !preferWhisper {
+        if runsGiga {
             return .giga
         }
         if supported.contains(SpeechModel.large.rawValue) {

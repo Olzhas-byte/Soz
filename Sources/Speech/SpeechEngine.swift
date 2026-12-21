@@ -21,7 +21,6 @@ final class SpeechEngine: ObservableObject {
     @Published private(set) var isReady = false
     @Published private(set) var languages: Set<SpeechLanguage>
     @Published private(set) var installedModel: SpeechModel?
-    @Published private(set) var preferWhisper: Bool
 
     private var runner: Runner?
     private var isTranscribing = false
@@ -32,7 +31,6 @@ final class SpeechEngine: ObservableObject {
 
     private static let languagesKey = "speechLanguages"
     private static let installedModelKey = "installedSpeechModel"
-    private static let preferWhisperKey = "preferWhisper"
     /// Set while a model is loading. Still set at the next launch means iOS closed the app mid-load.
     private static let loadingModelKey = "loadingSpeechModel"
     private static let interruptedLoadsKey = "interruptedModelLoads"
@@ -49,7 +47,6 @@ final class SpeechEngine: ObservableObject {
             languages = guessed.isEmpty ? [.english] : guessed
         }
         installedModel = defaults.string(forKey: Self.installedModelKey).flatMap(SpeechModel.init(rawValue:))
-        preferWhisper = defaults.bool(forKey: Self.preferWhisperKey)
         Self.clearTemporaryFiles()
     }
 
@@ -77,14 +74,9 @@ final class SpeechEngine: ObservableObject {
         }
     }
 
-    /// The model the current choices need on this device.
+    /// The model the chosen languages need on this device.
     var requiredModel: SpeechModel {
-        SpeechModel.best(for: languages, supported: supportedModels, preferWhisper: preferWhisper)
-    }
-
-    /// Whether the user has a real choice between the two engines.
-    var canChooseEngine: Bool {
-        SpeechModel.deviceRunsGiga && (languages.contains(.russian) || languages.contains(.kazakh))
+        SpeechModel.best(for: languages, supported: supportedModels)
     }
 
     var languagesSummary: String {
@@ -104,11 +96,6 @@ final class SpeechEngine: ObservableObject {
         defaults.set(languages.map(\.rawValue), forKey: Self.languagesKey)
     }
 
-    func setPreferWhisper(_ value: Bool) {
-        preferWhisper = value
-        defaults.set(value, forKey: Self.preferWhisperKey)
-    }
-
     /// Loads the already installed model at launch. Does nothing when there is none.
     func prepare() async {
         guard runner == nil, !isBusy, let model = installedModel else { return }
@@ -121,7 +108,7 @@ final class SpeechEngine: ObservableObject {
 
         let interrupted = defaults.string(forKey: Self.loadingModelKey)
         defaults.removeObject(forKey: Self.loadingModelKey)
-        let interruptedMessage = String(localized: "The model did not start last time: this iPhone may be short of memory. Close other apps and try again, or pick another model.")
+        let interruptedMessage = String(localized: "The model did not start last time: this iPhone may be short of memory. Close other apps and try again.")
         if interrupted == model.rawValue {
             // Once can be the user closing the app; twice in a row would be a crash loop.
             let count = defaults.integer(forKey: Self.interruptedLoadsKey) + 1
