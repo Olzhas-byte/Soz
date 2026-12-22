@@ -1,12 +1,22 @@
 // Asks a running llama-server to split every phrase into tasks and scores the answers.
-// Usage: node run.mjs <label> <en|ru> <server pid>
+// Usage: node run.mjs <label> <en|ru|source> <server pid>
+// "source": the model quotes the words each task comes from and plain code finds the time in them.
 import { readFileSync, writeFileSync } from "node:fs";
 import { cases } from "./cases.mjs";
+import { findTime } from "./time.mjs";
 
 const [label, language, pid] = process.argv.slice(2);
 const lists = ["work", "personal", "home", "shopping", "health", "finance", "study", "other"];
 
+const bySource = language === "source";
 const instructions = {
+  source: `You turn a dictated voice note into a to-do list. The note is in Russian, Kazakh or a mix of both.
+Rules:
+- Return only things the speaker still has to do. Thoughts, stories, finished things and cancelled plans are not tasks. If there is nothing to do, return an empty list.
+- Every separate action is its own task. Things to buy in one trip are one task.
+- source: the exact piece of the note this task comes from, copied word for word, including its time words.
+- title: short, in the language of the note, in the speaker's own words, without the time words. Never translate.
+- list: the best fitting list.`,
   en: `You turn a dictated voice note into a to-do list. The note is in Russian, Kazakh or a mix of both.
 Rules:
 - Return only things the speaker still has to do. Thoughts, stories, finished things and cancelled plans are not tasks. If there is nothing to do, return an empty list.
@@ -22,16 +32,21 @@ Rules:
 - when: слова о времени точно как сказано, или пустая строка, если для этой задачи время не названо. Если человек поправил себя, оставь только последний вариант.
 - list: самый подходящий список.`,
 };
-const examples = [
+let examples = [
   ["Утром полил огород. В среду в 7 вечера забрать Сашу с тренировки и ещё лампочки купить.",
     { tasks: [{ title: "Забрать Сашу с тренировки", when: "в среду в 7 вечера", list: "personal" }, { title: "Купить лампочки", when: "", list: "shopping" }] }],
   ["Какой же вчера был длинный день.", { tasks: [] }],
 ];
+if (bySource) {
+  const sources = ["В среду в 7 вечера забрать Сашу с тренировки", "и ещё лампочки купить"];
+  examples = examples.map(([text, answer]) => [text, { tasks: answer.tasks.map((task, i) => ({ source: sources[i], title: task.title, list: task.list })) }]);
+}
+const fields = bySource ? ["source", "title", "list"] : ["title", "when", "list"];
 const schema = {
   type: "object", required: ["tasks"], additionalProperties: false,
   properties: { tasks: { type: "array", maxItems: 12, items: {
-    type: "object", required: ["title", "when", "list"], additionalProperties: false,
-    properties: { title: { type: "string" }, when: { type: "string" }, list: { type: "string", enum: lists } } } } },
+    type: "object", required: fields, additionalProperties: false,
+    properties: Object.fromEntries(fields.map((field) => [field, field === "list" ? { type: "string", enum: lists } : { type: "string" }])) } } },
 };
 
 async function ask(text) {
@@ -75,6 +90,7 @@ for (const item of cases) {
     raw = answer.choices[0].message.content;
     usage = answer.usage; timings = answer.timings ?? {};
     got = JSON.parse(raw).tasks;
+    if (bySource) for (const task of got) task.when = findTime(task.source);
   } catch (error) { failure = String(error).slice(0, 300); }
   const result = score(item.tasks, got);
   if (failure) { result.errors.push(failure); result.hard += 1; }
@@ -85,7 +101,7 @@ const memory = Number(/VmHWM:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, 
 const group = (prefix) => results.filter((r) => prefix.test(r.id));
 const passed = (items) => `${items.filter((r) => !r.hard).length}/${items.length}`;
 const ru = group(/^ru/);
-const summary = { label, language, ru: passed(ru), other: passed(group(/^(mix|kk)/)),
+const summary = { label, language, ru: passed(ru), fresh: passed(group(/^new/)), found: `${results.filter((r) => /^(ru|new)/.test(r.id) && !r.errors.some((e) => /^(missed|extra)/.test(e))).length}/${group(/^(ru|new)/).length}`, other: passed(group(/^(mix|kk)/)),
   lists: `${ru.reduce((n, r) => n + r.lists, 0)}/${ru.reduce((n, r) => n + r.expected, 0)}`,
   secondsPerPhrase: +(results.reduce((n, r) => n + r.seconds, 0) / results.length).toFixed(1), memoryMB: Math.round(memory) };
 console.log("SUMMARY " + JSON.stringify(summary));
