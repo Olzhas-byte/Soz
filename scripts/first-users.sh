@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Runs on a macOS runner: one newcomer walks through the app in the simulator and photographs each step.
-# Usage: first-users.sh <testImpatient|testSkeptic|testSmallPhoneSlowNetwork|testBreaker> <output folder>
+# Usage: first-users.sh <testImpatient|testSkeptic|testSmallPhoneSlowNetwork|testBreaker|testLargeText> <output folder>
 set -euo pipefail
 test="$1"
 mkdir -p "$2"
 out="$(cd "$2" && pwd)"
 derived="${RUNNER_TEMP:-/tmp}/DerivedData"
-bundle=com.olzhasbyte.soz
 
 bash scripts/prepare.sh simulator
 command -v xcodegen >/dev/null || brew install xcodegen
@@ -20,6 +19,12 @@ device="$(xcrun simctl create newcomer "$type" "$runtime")"
 echo "$type $runtime $device"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b >/dev/null
+# System questions follow the language of the phone, not of the app.
+xcrun simctl spawn "$device" defaults write "Apple Global Domain" AppleLanguages -array ru
+xcrun simctl spawn "$device" defaults write "Apple Global Domain" AppleLocale -string ru_RU
+xcrun simctl shutdown "$device"
+xcrun simctl boot "$device"
+xcrun simctl bootstatus "$device" -b >/dev/null
 
 say -v Milena -o "$out/voice.aiff" "Завтра в десять утра встреча с Тимуром. Нужно подготовить смету и отправить договор до пятницы."
 afconvert -f m4af -d aac@16000 -c 1 "$out/voice.aiff" "$out/voice.m4a"
@@ -28,7 +33,7 @@ rm "$out/voice.aiff"
 xcodebuild build-for-testing -project Soz.xcodeproj -scheme SozUITests -destination "id=$device" \
   -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO -quiet
 
-# The test asks for a network state or a permission by writing a word into this file.
+# The test asks for a network state by writing a word into this file.
 control="$out/control"
 echo on > "$control"
 (
@@ -49,7 +54,6 @@ echo on > "$control"
         fi
         sudo pfctl -q -e || true ;;
       on) sudo pfctl -q -f /etc/pf.conf || true; sudo dnctl -q flush || true ;;
-      grant) xcrun simctl privacy "$device" grant microphone "$bundle" || true ;;
     esac
   done
 ) &
@@ -59,7 +63,7 @@ trap 'kill $helper 2>/dev/null || true; sudo pfctl -q -f /etc/pf.conf || true; s
 status=0
 TEST_RUNNER_SHOTS="$out" TEST_RUNNER_CONTROL="$control" TEST_RUNNER_VOICE="$out/voice.m4a" \
   xcodebuild test-without-building -project Soz.xcodeproj -scheme SozUITests -destination "id=$device" \
-  -derivedDataPath "$derived" -only-testing:"SozUITests/FirstUserTests/$test" 2>&1 | grep -E "error:|failed|passed|CONTROL|crash" || status=$?
+  -derivedDataPath "$derived" -test-timeouts-enabled YES -default-test-execution-time-allowance 1500 -only-testing:"SozUITests/FirstUserTests/$test" 2>&1 | grep -E "error:|failed|passed|CONTROL|crash" || status=$?
 rm -f "$out/voice.m4a" "$control"
 # Smaller pictures: they are for reading, not for the store.
 for file in "$out"/*.png; do sips -Z 1100 "$file" >/dev/null; done

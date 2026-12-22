@@ -9,6 +9,7 @@ final class FirstUserTests: XCTestCase {
     private var persona = ""
     private var shots = 0
     private var taps = 0
+    private var asked = false
 
     override func setUp() {
         continueAfterFailure = true
@@ -37,17 +38,25 @@ final class FirstUserTests: XCTestCase {
         tapFirst(beginning: "Скачать")
         sleep(2)
         shot("tasks-downloading")
-        let task = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'смету'")).firstMatch
-        _ = task.waitForExistence(timeout: 420)
+        let loading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Загрузка'")).firstMatch
+        for _ in 0..<60 where loading.exists { sleep(5) }
+        sleep(10)
         shot("tasks-after-download")
         tap("Записи")
         openFirstRecording()
         shot("detail")
         tapFirst(beginning: "Найти задачи")
-        sleep(25)
+        sleep(3)
+        shot("detail-looking-for-tasks")
+        waitForTask()
         shot("detail-tasks")
-        app.swipeUp()
-        shot("detail-tasks-bottom")
+        back()
+        tap("Задачи")
+        sleep(1)
+        shot("tasks-tab-filled")
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'смету'")).firstMatch.tap()
+        sleep(1)
+        shot("task-edit")
     }
 
     /// Reads everything before downloading anything.
@@ -165,11 +174,17 @@ final class FirstUserTests: XCTestCase {
         sleep(1)
         shot("microphone-denied-again")
         if app.alerts.buttons.firstMatch.exists { app.alerts.buttons.firstMatch.tap() }
-        network("grant")
-        sleep(4)
+        // Then thinks again and starts over.
+        app.terminate()
+        app.resetAuthorizationStatus(for: .microphone)
         app.launch()
         sleep(3)
         shot("relaunched-while-model-missing")
+        tap("Записать")
+        answer(allow: true)
+        sleep(2)
+        tap("Отменить")
+        sleep(1)
 
         // Records before the model is there, with double taps.
         button("Записать").doubleTap()
@@ -228,11 +243,32 @@ final class FirstUserTests: XCTestCase {
         }
     }
 
+    /// Needs the largest letters iOS has.
+    func testLargeText() {
+        start("largetext", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        shot("first-launch")
+        app.swipeUp()
+        shot("first-launch-scrolled")
+        tap("Пропустить")
+        sleep(1)
+        shot("home")
+        record(seconds: 4, name: "recording")
+        shot("list")
+        tap("Задачи")
+        sleep(1)
+        shot("tasks-tab")
+        openSettings()
+        shot("settings")
+        tapFirst(beginning: "Языки и модель")
+        sleep(1)
+        shot("settings-languages")
+    }
+
     // MARK: - Steps
 
-    private func start(_ name: String) {
+    private func start(_ name: String, extra: [String] = []) {
         persona = name
-        app.launchArguments = ["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU", "-voice", ProcessInfo.processInfo.environment["VOICE"] ?? ""]
+        app.launchArguments = ["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU", "-voice", ProcessInfo.processInfo.environment["VOICE"] ?? ""] + extra
         app.launch()
         sleep(3)
     }
@@ -242,21 +278,23 @@ final class FirstUserTests: XCTestCase {
     }
 
     private func tap(_ label: String) {
-        press(button(label), label)
+        press(app.buttons.matching(NSPredicate(format: "label == %@", label)), label)
     }
 
     private func tapFirst(beginning label: String) {
-        press(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND elementType IN {9, 39, 75}", label)).firstMatch, label)
+        press(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND elementType IN {9, 39, 75}", label)), label)
     }
 
-    private func press(_ element: XCUIElement, _ name: String) {
-        guard element.waitForExistence(timeout: 5) else {
+    /// A screen under a sheet has buttons with the same names, so the one that can be tapped wins.
+    private func press(_ query: XCUIElementQuery, _ name: String) {
+        guard query.firstMatch.waitForExistence(timeout: 5) else {
             shot("missing-\(name)")
             note("MISSING \(name)")
             return
         }
         taps += 1
         note("TAP \(taps) \(name)")
+        let element = query.allElementsBoundByIndex.last { $0.isHittable } ?? query.firstMatch
         if element.isHittable {
             element.tap()
         } else {
@@ -278,7 +316,9 @@ final class FirstUserTests: XCTestCase {
     /// The system question about the microphone, when there is one.
     private func answer(allow: Bool) {
         let alert = system.alerts.firstMatch
-        guard alert.waitForExistence(timeout: 3) else { return }
+        guard alert.waitForExistence(timeout: asked ? 1 : 15) else { return }
+        asked = true
+        sleep(1)
         shot("microphone-question", of: XCUIScreen.main)
         let labels = allow ? ["Allow", "Разрешить", "OK"] : ["Don’t Allow", "Don't Allow", "Запретить", "Не разрешать"]
         taps += 1
@@ -302,6 +342,14 @@ final class FirstUserTests: XCTestCase {
         note("TEXT in \(Int(Date().timeIntervalSince(began)))s")
     }
 
+    /// The build machine has no GPU for the simulator: times here are much longer than on a phone.
+    private func waitForTask() {
+        let began = Date()
+        let task = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'Подготовить смету'")).firstMatch
+        XCTAssertTrue(task.waitForExistence(timeout: 420), "no tasks")
+        note("TASKS in \(Int(Date().timeIntervalSince(began)))s")
+    }
+
     private func openFirstRecording() {
         let cell = app.cells.firstMatch
         guard cell.waitForExistence(timeout: 5) else { return note("NO RECORDING") }
@@ -312,15 +360,16 @@ final class FirstUserTests: XCTestCase {
 
     private func openSettings() {
         taps += 1
-        let gear = app.navigationBars.buttons.element(boundBy: app.navigationBars.buttons.count - 1)
-        note("GEAR label=\(gear.label)")
+        let gear = app.navigationBars.buttons.matching(NSPredicate(format: "NOT (label IN {'Записи', 'Задачи'})")).firstMatch
+        note("GEAR reads as \(gear.label)")
         gear.tap()
         sleep(1)
     }
 
     private func back() {
         taps += 1
-        app.navigationBars.buttons.firstMatch.tap()
+        let buttons = app.navigationBars.buttons.matching(NSPredicate(format: "identifier == 'BackButton' OR label IN {'Назад', 'Back', 'Настройки', 'Soz'}"))
+        (buttons.allElementsBoundByIndex.last { $0.isHittable } ?? buttons.firstMatch).tap()
         sleep(1)
     }
 
