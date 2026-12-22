@@ -99,11 +99,29 @@ do {
 } catch { check("drafts", "\(error)", "no error") }
 check("empty", "\((try? TaskRules.drafts(from: #"{"tasks":[]}"#, note: note, now: now, calendar: calendar))?.count ?? -1)", "0")
 
+func draft(_ source: String, _ title: String, _ list: String, note: String) -> String {
+    let answer = "{\"tasks\":[{\"source\":\"\(source)\",\"title\":\"\(title)\",\"list\":\"\(list)\"}]}"
+    let drafts = (try? TaskRules.drafts(from: answer, note: note, now: now, calendar: calendar)) ?? []
+    return drafts.map { "\($0.title)/\($0.list.rawValue)" }.joined()
+}
+check("invented title", draft("Call Tim tomorrow at ten", "Забрать Сашу", "work", note: "Call Tim tomorrow at ten."), "Call Tim/work")
+check("invented task", draft("Забрать Сашу", "Забрать Сашу", "work", note: "Call Tim tomorrow."), "")
+let lists: [(String, TaskList, TaskList)] = [
+    ("Записаться к стоматологу", .personal, .health), ("Оплатить интернет", .personal, .finance),
+    ("Отправить договор Ерлану", .personal, .work), ("Договориться о встрече с мамой", .personal, .personal),
+    ("Купить лекарства", .health, .shopping), ("Полить цветы", .personal, .home), ("Позвонить маме", .personal, .personal),
+    ("Buy milk", .home, .shopping), ("Pay the electricity bill", .shopping, .finance), ("Дәрігерге бару", .personal, .health),
+]
+for (title, model, expected) in lists { check("list " + title, TaskRules.list(for: title, model: model).rawValue, expected.rawValue) }
+for (note, expected) in [("Купить молоко", "ru"), ("Ертең нан сатып алу", "kk"), ("Call Tim", "en"), ("Созвон в Zoom с командой", "ru")] {
+    check("language " + note, TaskRules.language(of: note), expected)
+}
+
 let long = String(repeating: "Надо сделать одно дело и потом другое. ", count: 40)
 let parts = TaskRules.parts(of: long)
 check("parts", "\(parts.allSatisfy { $0.count <= 400 }) \(parts.joined(separator: " ") == long.trimmingCharacters(in: .whitespaces))", "true true")
 let endless = String(repeating: "слово ", count: 200).trimmingCharacters(in: .whitespaces)
 check("endless", "\(TaskRules.parts(of: endless).allSatisfy { $0.count <= 400 }) \(TaskRules.parts(of: endless).joined(separator: " ") == endless)", "true true")
 
-print(failures == 0 ? "All \(phrases.count + titles.count + 4) checks passed" : "\(failures) checks failed")
+print(failures == 0 ? "All \(phrases.count + titles.count + lists.count + 10) checks passed" : "\(failures) checks failed")
 exit(failures == 0 ? 0 : 1)

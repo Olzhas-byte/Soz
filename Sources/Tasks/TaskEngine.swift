@@ -160,7 +160,7 @@ final class TaskEngine: ObservableObject {
     nonisolated static func find(in note: String, spokenAt date: Date, with runner: LlamaRunner) async throws -> [TaskDraft] {
         var drafts: [TaskDraft] = []
         for part in TaskRules.parts(of: note) {
-            let answer = try runner.complete(TaskPrompt.shared.text(for: part), grammar: TaskPrompt.grammar)
+            let answer = try runner.complete(TaskPrompt.text(for: part), grammar: TaskPrompt.grammar)
             for draft in try TaskRules.drafts(from: answer, note: part, now: date)
             where !drafts.contains(where: { $0.title.lowercased() == draft.title.lowercased() }) {
                 drafts.append(draft)

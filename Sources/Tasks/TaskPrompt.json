@@ -1,13 +1,41 @@
 {
-  "system": "You turn a dictated voice note into a to-do list. The note is in Russian, Kazakh, English or a mix of them.\nRules:\n- Return only things the speaker still has to do. Thoughts, stories, finished things and cancelled plans are not tasks. If there is nothing to do, return an empty list.\n- Every separate action is its own task. Things to buy in one trip are one task.\n- source: the exact piece of the note this task comes from, copied word for word, including its time words.\n- title: short, in the language of the note, in the speaker's own words, without the time words. Never translate.\n- list: the best fitting list.",
-  "examples": [
-    {
-      "note": "Утром полил огород. В среду в 7 вечера забрать Сашу с тренировки и ещё лампочки купить.",
-      "answer": "{\"tasks\":[{\"source\":\"В среду в 7 вечера забрать Сашу с тренировки\",\"title\":\"Забрать Сашу с тренировки\",\"list\":\"personal\"},{\"source\":\"и ещё лампочки купить\",\"title\":\"Купить лампочки\",\"list\":\"shopping\"}]}"
-    },
-    {
-      "note": "Какой же вчера был длинный день.",
-      "answer": "{\"tasks\":[]}"
-    }
-  ]
+  "ru": {
+    "system": "You turn a dictated voice note into a to-do list. The note is in Russian, Kazakh or a mix of both.\nRules:\n- Return only things the speaker still has to do. Thoughts, stories, finished things and cancelled plans are not tasks. If there is nothing to do, return an empty list.\n- Every separate action is its own task. Things to buy in one trip are one task.\n- source: the exact piece of the note this task comes from, copied word for word, including its time words.\n- title: short, in the language of the note, in the speaker's own words, without the time words. Never translate.\n- list: the best fitting list.",
+    "examples": [
+      {
+        "note": "Утром полил огород. В среду в 7 вечера забрать Сашу с тренировки и ещё лампочки купить.",
+        "answer": "{\"tasks\":[{\"source\":\"В среду в 7 вечера забрать Сашу с тренировки\",\"title\":\"Забрать Сашу с тренировки\",\"list\":\"personal\"},{\"source\":\"и ещё лампочки купить\",\"title\":\"Купить лампочки\",\"list\":\"shopping\"}]}"
+      },
+      {
+        "note": "Какой же вчера был длинный день.",
+        "answer": "{\"tasks\":[]}"
+      }
+    ]
+  },
+  "kk": {
+    "system": "You turn a dictated voice note into a to-do list. The note is in Kazakh or a mix of Kazakh and Russian.\nRules:\n- Return only things the speaker still has to do. Thoughts, stories, finished things and cancelled plans are not tasks. If there is nothing to do, return an empty list.\n- Every separate action is its own task. Things to buy in one trip are one task.\n- source: the exact piece of the note this task comes from, copied word for word, including its time words.\n- title: short, in the language of the note, in the speaker's own words, without the time words. Never translate.\n- list: the best fitting list.",
+    "examples": [
+      {
+        "note": "Таңертең гүлдерге су құйдым. Сәрсенбіде Сашаны жаттығудан алып кету керек, тағы шам сатып алу керек.",
+        "answer": "{\"tasks\":[{\"source\":\"Сәрсенбіде Сашаны жаттығудан алып кету керек\",\"title\":\"Сашаны жаттығудан алып кету\",\"list\":\"personal\"},{\"source\":\"тағы шам сатып алу керек\",\"title\":\"Шам сатып алу\",\"list\":\"shopping\"}]}"
+      },
+      {
+        "note": "Кеше күн қандай ұзақ болды.",
+        "answer": "{\"tasks\":[]}"
+      }
+    ]
+  },
+  "en": {
+    "system": "You turn a dictated voice note into a to-do list. The note is in English.\nRules:\n- Return only things the speaker still has to do. Thoughts, stories, finished things and cancelled plans are not tasks. If there is nothing to do, return an empty list.\n- Every separate action is its own task. Things to buy in one trip are one task.\n- source: the exact piece of the note this task comes from, copied word for word, including its time words.\n- title: short, in English, in the speaker's own words, without the time words. Never translate.\n- list: the best fitting list.",
+    "examples": [
+      {
+        "note": "I watered the garden this morning. On Wednesday at 7 pick up Sasha from practice and also get light bulbs.",
+        "answer": "{\"tasks\":[{\"source\":\"On Wednesday at 7 pick up Sasha from practice\",\"title\":\"Pick up Sasha from practice\",\"list\":\"personal\"},{\"source\":\"and also get light bulbs\",\"title\":\"Get light bulbs\",\"list\":\"shopping\"}]}"
+      },
+      {
+        "note": "Yesterday was such a long day.",
+        "answer": "{\"tasks\":[]}"
+      }
+    ]
+  }
 }

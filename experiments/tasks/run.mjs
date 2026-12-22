@@ -11,7 +11,7 @@ const lists = ["work", "personal", "home", "shopping", "health", "finance", "stu
 const prompt = JSON.parse(readFileSync(new URL("../../Sources/Tasks/TaskPrompt.json", import.meta.url), "utf8"));
 const bySource = language === "source";
 const instructions = {
-  source: prompt.system,
+  source: prompt.ru.system,
   en: `You turn a dictated voice note into a to-do list. The note is in Russian, Kazakh or a mix of both.
 Rules:
 - Return only things the speaker still has to do. Thoughts, stories, finished things and cancelled plans are not tasks. If there is nothing to do, return an empty list.
@@ -32,9 +32,6 @@ let examples = [
     { tasks: [{ title: "Забрать Сашу с тренировки", when: "в среду в 7 вечера", list: "personal" }, { title: "Купить лампочки", when: "", list: "shopping" }] }],
   ["Какой же вчера был длинный день.", { tasks: [] }],
 ];
-if (bySource) {
-  examples = prompt.examples.map((example) => [example.note, JSON.parse(example.answer)]);
-}
 const fields = bySource ? ["source", "title", "list"] : ["title", "when", "list"];
 const schema = {
   type: "object", required: ["tasks"], additionalProperties: false,
@@ -43,8 +40,15 @@ const schema = {
     properties: Object.fromEntries(fields.map((field) => [field, field === "list" ? { type: "string", enum: lists } : { type: "string" }])) } } },
 };
 
+// The same choice as TaskRules.language in the app.
+function promptFor(text) {
+  if (/[әғқңөұүһі]/iu.test(text)) return prompt.kk;
+  return (text.match(/[a-z]/gi) ?? []).length > (text.match(/[а-я]/gi) ?? []).length ? prompt.en : prompt.ru;
+}
+
 async function ask(text) {
-  const messages = [{ role: "system", content: instructions[language] }];
+  const messages = [{ role: "system", content: bySource ? promptFor(text).system : instructions[language] }];
+  if (bySource) examples = promptFor(text).examples.map((example) => [example.note, JSON.parse(example.answer)]);
   for (const [question, answer] of examples) {
     messages.push({ role: "user", content: question }, { role: "assistant", content: JSON.stringify(answer) });
   }

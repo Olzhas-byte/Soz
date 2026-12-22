@@ -44,13 +44,18 @@ struct TaskPrompt: Decodable {
     var system: String
     var examples: [Example]
 
-    static let shared: TaskPrompt = {
+    private static let all: [String: TaskPrompt] = {
         let url = Bundle.main.url(forResource: "TaskPrompt", withExtension: "json")!
-        return try! JSONDecoder().decode(TaskPrompt.self, from: Data(contentsOf: url))
+        return try! JSONDecoder().decode([String: TaskPrompt].self, from: Data(contentsOf: url))
     }()
 
+    /// Examples in the language of the note: with foreign ones the small model translates the note.
+    static func text(for note: String) -> String {
+        all[TaskRules.language(of: note)]!.text(for: note)
+    }
+
     /// The Qwen chat format with thinking switched off.
-    func text(for note: String) -> String {
+    private func text(for note: String) -> String {
         var text = "<|im_start|>system\n\(system)<|im_end|>\n"
         for example in examples {
             text += "<|im_start|>user\n\(example.note)<|im_end|>\n<|im_start|>assistant\n\(example.answer)<|im_end|>\n"
