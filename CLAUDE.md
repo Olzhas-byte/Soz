@@ -35,4 +35,4 @@ TestFlight запускается из репозитория фабрики (т
 gh workflow run testflight.yml -R Olzhas-byte/app-factory -f app=Soz
 ```
 
-Первая выгрузка — с `-f bootstrap=true`. Отправка на ревью в App Store — только по прямой команде владельца.
+Отправка на ревью в App Store — только по прямой команде владельца.

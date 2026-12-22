@@ -95,7 +95,7 @@ const memory = Number(/VmHWM:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, 
 const group = (prefix) => results.filter((r) => prefix.test(r.id));
 const passed = (items) => `${items.filter((r) => !r.hard).length}/${items.length}`;
 const ru = group(/^ru/);
-const summary = { label, language, ru: passed(ru), fresh: passed(group(/^new/)), found: `${results.filter((r) => /^(ru|new)/.test(r.id) && !r.errors.some((e) => /^(missed|extra)/.test(e))).length}/${group(/^(ru|new)/).length}`, other: passed(group(/^(mix|kk)/)),
+const summary = { label, language, ru: passed(ru), fresh: passed(group(/^new/)), found: `${results.filter((r) => /^(ru|new)/.test(r.id) && !r.errors.some((e) => /^(missed|extra)/.test(e))).length}/${group(/^(ru|new)/).length}`, other: passed(group(/^(mix|kk)/)), english: passed(group(/^en/)),
   lists: `${ru.reduce((n, r) => n + r.lists, 0)}/${ru.reduce((n, r) => n + r.expected, 0)}`,
   secondsPerPhrase: +(results.reduce((n, r) => n + r.seconds, 0) / results.length).toFixed(1), memoryMB: Math.round(memory) };
 console.log("SUMMARY " + JSON.stringify(summary));

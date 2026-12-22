@@ -68,4 +68,10 @@ export const cases = [
     { t: /урок/, w: /вечер/, c: ["study", "home", "personal"] }, { t: /портфел/, c: ["study", "home", "personal"] }, { t: /форм/, c: ["home", "personal"] }] },
   { id: "new14", text: "Встретиться с юристом во вторник, точнее в среду, в два часа дня.", tasks: [{ t: /юрист/, w: /^(?!.*вторник).*сред.*(два|2)/, c: ["work", "personal"] }] },
   { id: "new15", text: "Починить кран на кухне, он опять капает.", tasks: [{ t: /кран/, w: null, c: ["home"] }] },
+  { id: "en1", text: "Call Tim tomorrow at ten, buy milk and send the report by Friday.", tasks: [
+    { t: /tim/, w: /tomorrow at ten/, c: ["work", "personal"] }, { t: /milk/, w: null, c: ["shopping"] }, { t: /report/, w: /by friday/, c: ["work", "study"] }] },
+  { id: "en2", text: "What a lovely day, I finally slept well and took a long walk.", tasks: [] },
+  { id: "en3", text: "Book a dentist appointment for next week and pay the electricity bill.", tasks: [
+    { t: /dentist/, w: /next week/, c: ["health"] }, { t: /bill/, w: null, c: ["finance", "home"] }] },
+  { id: "en4", text: "I wanted to go to the gym tonight but I'm too tired, not going.", tasks: [] },
 ];

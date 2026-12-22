@@ -15,6 +15,11 @@ const patterns = [
   `(?:до|к|в|на|с)\\s+(?:${month})`,
   `${prep}(?:${day})`,
   `(?:до|к|в|после|около|с)\\s+(?:${number})(?:\\s+час\\p{L}*)?(?:\\s+(?:${part}))?`,
+  // English
+  `(?:by\\s+|until\\s+|before\\s+)?(?:today|tonight|tomorrow)(?:\\s+(?:morning|afternoon|evening))?`,
+  `(?:(?:on|by|until|before)\\s+)?(?:(?:this|next)\\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|weekend)`,
+  `(?:this|next)\\s+(?:week|month|year)`,
+  `(?:at|by|before|until)\\s+(?:\\d{1,2}(?::\\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)`,
   // Kazakh
   `ертең|бүгін|бүрсігүні|таңертең|кешке|(?:дүйсенбі|сейсенбі|сәрсенбі|бейсенбі|жұма|сенбі|жексенбі)\\p{L}*(?:\\s+дейін|\\s+бұрын)?|сағат\\s+\\p{L}+`,
 ];
