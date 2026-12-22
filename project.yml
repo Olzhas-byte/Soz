@@ -65,6 +65,22 @@ targets:
         embed: true
       - target: SozWidgets
     scheme: {}
+  # Walks through the app like a newcomer; started by scripts/first-users.sh.
+  SozUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.olzhasbyte.soz.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: Soz
+    scheme:
+      testTargets:
+        - SozUITests
   SozWidgets:
     type: app-extension
     platform: iOS

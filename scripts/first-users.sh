@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Runs on a macOS runner: one newcomer walks through the app in the simulator and photographs each step.
+# Usage: first-users.sh <testImpatient|testSkeptic|testSmallPhoneSlowNetwork|testBreaker> <output folder>
+set -euo pipefail
+test="$1"
+mkdir -p "$2"
+out="$(cd "$2" && pwd)"
+derived="${RUNNER_TEMP:-/tmp}/DerivedData"
+bundle=com.olzhasbyte.soz
+
+bash scripts/prepare.sh simulator
+command -v xcodegen >/dev/null || brew install xcodegen
+xcodegen generate --quiet
+
+runtime="$(xcrun simctl list runtimes available -j | plutil -extract runtimes json -o - - | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-26[0-9-]*' | sort -V | tail -1)"
+# The third-generation SE is the narrowest iPhone on this iOS: 375 points.
+type="iPhone 17"
+[ "$test" = testSmallPhoneSlowNetwork ] && type="iPhone SE (3rd generation)"
+device="$(xcrun simctl create newcomer "$type" "$runtime")"
+echo "$type $runtime $device"
+xcrun simctl boot "$device"
+xcrun simctl bootstatus "$device" -b >/dev/null
+
+say -v Milena -o "$out/voice.aiff" "Завтра в десять утра встреча с Тимуром. Нужно подготовить смету и отправить договор до пятницы."
+afconvert -f m4af -d aac@16000 -c 1 "$out/voice.aiff" "$out/voice.m4a"
+rm "$out/voice.aiff"
+
+xcodebuild build-for-testing -project Soz.xcodeproj -scheme SozUITests -destination "id=$device" \
+  -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO -quiet
+
+# The test asks for a network state or a permission by writing a word into this file.
+control="$out/control"
+echo on > "$control"
+(
+  last=on
+  while sleep 1; do
+    now="$(cat "$control" 2>/dev/null || true)"
+    [ "$now" = "$last" ] && continue
+    last="$now"
+    echo "CONTROL $now"
+    case "$now" in
+      3g|off)
+        (cat /etc/pf.conf; echo 'dummynet-anchor "soz"'; echo 'anchor "soz"') | sudo pfctl -q -f - || true
+        if [ "$now" = 3g ]; then
+          sudo dnctl pipe 1 config bw 750Kbit/s delay 100
+          echo 'dummynet in quick proto { tcp udp } from any port 443 to any pipe 1' | sudo pfctl -q -a soz -f - || true
+        else
+          echo 'block drop quick proto { tcp udp } from any to any port 443' | sudo pfctl -q -a soz -f - || true
+        fi
+        sudo pfctl -q -e || true ;;
+      on) sudo pfctl -q -f /etc/pf.conf || true; sudo dnctl -q flush || true ;;
+      grant) xcrun simctl privacy "$device" grant microphone "$bundle" || true ;;
+    esac
+  done
+) &
+helper=$!
+trap 'kill $helper 2>/dev/null || true; sudo pfctl -q -f /etc/pf.conf || true; sudo dnctl -q flush || true' EXIT
+
+status=0
+TEST_RUNNER_SHOTS="$out" TEST_RUNNER_CONTROL="$control" TEST_RUNNER_VOICE="$out/voice.m4a" \
+  xcodebuild test-without-building -project Soz.xcodeproj -scheme SozUITests -destination "id=$device" \
+  -derivedDataPath "$derived" -only-testing:"SozUITests/FirstUserTests/$test" 2>&1 | grep -E "error:|failed|passed|CONTROL|crash" || status=$?
+rm -f "$out/voice.m4a" "$control"
+# Smaller pictures: they are for reading, not for the store.
+for file in "$out"/*.png; do sips -Z 1100 "$file" >/dev/null; done
+cat "$out/log.txt"
+ls "$out" | wc -l

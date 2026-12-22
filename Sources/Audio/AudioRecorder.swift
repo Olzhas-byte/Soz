@@ -24,6 +24,13 @@ final class AudioRecorder: ObservableObject {
             return false
         }
 
+        #if DEBUG
+        if let voice = Self.voiceFile {
+            startPlayingBack(voice)
+            return true
+        }
+        #endif
+
         let name = "\(UUID().uuidString).m4a"
         let url = Recording.directory.appendingPathComponent(name)
         let settings: [String: Any] = [
@@ -60,6 +67,35 @@ final class AudioRecorder: ObservableObject {
     }
 
     #if DEBUG
+    /// `-voice <path>`: a file stands in for the microphone, which build machines do not have.
+    private static var voiceFile: URL? {
+        guard let path = UserDefaults.standard.string(forKey: "voice"), !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
+    private func startPlayingBack(_ voice: URL) {
+        let started = Date()
+        elapsed = 0
+        levels = []
+        isRecording = true
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isRecording else { return }
+                self.elapsed = Date().timeIntervalSince(started)
+                self.levels = (self.levels + [Float.random(in: 0.1...0.8)]).suffix(self.maxLevels)
+            }
+        }
+    }
+
+    private func stopPlayingBack(_ voice: URL) -> (fileName: String, duration: TimeInterval)? {
+        guard isRecording else { return nil }
+        let duration = elapsed
+        let name = "\(UUID().uuidString).m4a"
+        try? FileManager.default.copyItem(at: voice, to: Recording.directory.appendingPathComponent(name))
+        reset()
+        return duration >= 0.5 ? (name, duration) : nil
+    }
+
     func setDemo(elapsed: TimeInterval, levels: [Float]) {
         self.elapsed = elapsed
         self.levels = levels
@@ -68,6 +104,9 @@ final class AudioRecorder: ObservableObject {
 
     /// Stops and returns the saved file, or nil when nothing usable was recorded.
     func stop() -> (fileName: String, duration: TimeInterval)? {
+        #if DEBUG
+        if let voice = Self.voiceFile { return stopPlayingBack(voice) }
+        #endif
         guard let recorder, let fileName else { return nil }
         let duration = recorder.currentTime
         recorder.stop()
@@ -81,6 +120,9 @@ final class AudioRecorder: ObservableObject {
 
     /// Stops and deletes the file.
     func cancel() {
+        #if DEBUG
+        if Self.voiceFile != nil { return reset() }
+        #endif
         guard let recorder else { return }
         recorder.stop()
         recorder.deleteRecording()

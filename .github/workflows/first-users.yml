@@ -1,0 +1,32 @@
+# Four newcomers walk through the app in the simulator; the screenshots are kept as an artifact.
+name: First users
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [testImpatient, testSkeptic, testSmallPhoneSlowNetwork, testBreaker]
+    steps:
+      - uses: actions/checkout@v4
+      # What scripts/prepare.sh fetches or compiles. A changed script starts afresh.
+      - uses: actions/cache@v4
+        with:
+          path: Vendor
+          key: vendor-simulator-${{ hashFiles('scripts/prepare.sh') }}
+      - run: bash scripts/first-users.sh "$TEST" "$RUNNER_TEMP/shots"
+        env:
+          TEST: ${{ matrix.test }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.test }}
+          path: ${{ runner.temp }}/shots
