@@ -28,12 +28,12 @@ enum TaskRules {
 
     /// Long notes go to the model in parts: a small model loses track of long text.
     static func parts(of note: String, limit: Int = 400) -> [String] {
-        var sentences: [String] = []
-        note.enumerateSubstrings(in: note.startIndex..., options: [.bySentences, .localized]) { sentence, _, _, _ in
-            if let sentence = sentence?.trimmingCharacters(in: .whitespacesAndNewlines), !sentence.isEmpty {
-                sentences.append(sentence)
-            }
-        }
+        // A sentence ends at a full stop, a question or an exclamation mark followed by a space.
+        let sentences = note
+            .replacingOccurrences(of: "(?<=[.!?…])\\s+", with: "\n", options: .regularExpression)
+            .split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
         var parts: [String] = []
         for sentence in sentences {
             for piece in pieces(of: sentence, limit: limit) {
