@@ -1,0 +1,21 @@
+# Fast checks of the time and task rules; needs no Mac.
+name: Task rules
+
+on:
+  pull_request:
+  push:
+    branches: [main, tasks]
+    paths: ["Sources/Tasks/**", "scripts/task-rules/**", ".github/workflows/task-rules.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+      - run: swiftc -swift-version 5 Sources/Tasks/TimeFinder.swift Sources/Tasks/TaskDraft.swift scripts/task-rules/main.swift -o /tmp/rules
+      - run: /tmp/rules
