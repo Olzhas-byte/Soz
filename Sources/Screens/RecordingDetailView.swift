@@ -9,18 +9,24 @@ struct RecordingDetailView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var engine: SpeechEngine
+    @EnvironmentObject private var tasks: TaskEngine
+    @EnvironmentObject private var queue: WorkQueue
 
     let recording: Recording
 
     @StateObject private var player = AudioPlayer()
     @State private var confirmDelete = false
     @State private var didCopy = false
+    @State private var editing: TaskItem?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: theme.spacing) {
                 playerCard
                 transcriptBlock
+                if recording.status == .done, !recording.transcript.isEmpty {
+                    tasksBlock
+                }
             }
             .padding(24)
         }
@@ -58,6 +64,9 @@ struct RecordingDetailView: View {
             Button("Delete", role: .destructive) {
                 delete()
             }
+        }
+        .sheet(item: $editing) { task in
+            TaskEditView(task: task)
         }
         .onAppear {
             player.load(recording.fileURL)
@@ -146,11 +155,55 @@ struct RecordingDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private var tasksBlock: some View {
+        let found = recording.tasks.sorted { $0.position < $1.position }
+
+        if !found.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Tasks")
+                    .font(theme.font(.headline))
+                ForEach(found) { task in
+                    TaskRow(task: task) { editing = task }
+                }
+            }
+            .factoryCard()
+        }
+
+        if !tasks.isInstalled {
+            TaskModelCard()
+        } else {
+            switch recording.taskStatus {
+            case .waiting, .working:
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Looking for tasks…")
+                        .foregroundStyle(theme.textSecondary)
+                }
+                .font(theme.font(.body))
+            case .none, .done, .failed:
+                if recording.taskStatus == .failed {
+                    Text("Could not find tasks. Try again.")
+                        .font(theme.font(.footnote))
+                        .foregroundStyle(theme.accent)
+                } else if recording.taskStatus == .done, found.isEmpty {
+                    Text("No tasks in this recording.")
+                        .font(theme.font(.footnote))
+                        .foregroundStyle(theme.textSecondary)
+                }
+                Button(recording.taskStatus == .done ? String(localized: "Find tasks again") : String(localized: "Find tasks")) {
+                    queue.findTasks(in: recording, context: context)
+                }
+                .buttonStyle(.factorySecondary)
+            }
+        }
+    }
+
     private func retranscribe() {
         recording.status = .waiting
         try? context.save()
         Task {
-            await engine.transcribePending(in: context)
+            await queue.run(in: context)
         }
     }
 

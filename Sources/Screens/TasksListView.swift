@@ -1,0 +1,182 @@
+import SwiftData
+import SwiftUI
+import FactoryDesign
+
+/// All tasks grouped by list, finished ones at the bottom.
+struct TasksListView: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.modelContext) private var context
+    @EnvironmentObject private var engine: TaskEngine
+    @Query(sort: \TaskItem.createdAt, order: .reverse) private var tasks: [TaskItem]
+    @Query(filter: #Predicate<Recording> { $0.taskStatusRaw == "waiting" || $0.taskStatusRaw == "working" || $0.statusRaw == "transcribing" })
+    private var inProgress: [Recording]
+
+    let search: String
+
+    @State private var editing: TaskItem?
+    @State private var showDone = false
+
+    private var filtered: [TaskItem] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return tasks }
+        return tasks.filter { $0.title.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// Soonest first, tasks without a date after them.
+    private func open(in list: TaskList) -> [TaskItem] {
+        filtered
+            .filter { !$0.isDone && $0.list == list }
+            .sorted { first, second in
+                switch (first.due, second.due) {
+                case let (a?, b?) where a != b: return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default:
+                    return first.createdAt == second.createdAt ? first.position < second.position : first.createdAt > second.createdAt
+                }
+            }
+    }
+
+    var body: some View {
+        Group {
+            if tasks.isEmpty, inProgress.isEmpty || !engine.isInstalled {
+                empty
+            } else {
+                list
+            }
+        }
+        .sheet(item: $editing) { task in
+            TaskEditView(task: task)
+        }
+    }
+
+    private var list: some View {
+        List {
+            if !engine.isInstalled {
+                TaskModelCard()
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            if engine.isInstalled, !inProgress.isEmpty {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Looking for tasks…")
+                        .foregroundStyle(theme.textSecondary)
+                }
+                .font(theme.font(.body))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+            ForEach(TaskList.allCases, id: \.self) { list in
+                let items = open(in: list)
+                if !items.isEmpty {
+                    Section {
+                        rows(items)
+                    } header: {
+                        Label(list.title, systemImage: list.icon)
+                            .font(theme.font(.subheadline, weight: .semibold))
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                }
+            }
+            let done = filtered.filter(\.isDone)
+            if !done.isEmpty {
+                Section {
+                    if showDone {
+                        rows(done)
+                    }
+                } header: {
+                    Button {
+                        withAnimation { showDone.toggle() }
+                    } label: {
+                        HStack {
+                            Text(String(localized: "Done") + " · \(done.count)")
+                            Spacer()
+                            Image(systemName: showDone ? "chevron.up" : "chevron.down")
+                        }
+                        .font(theme.font(.subheadline, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                    }
+                }
+            }
+            Color.clear
+                .frame(height: 96)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+    }
+
+    private func rows(_ items: [TaskItem]) -> some View {
+        ForEach(items) { task in
+            TaskRow(task: task) { editing = task }
+                .listRowBackground(Color.clear)
+                .listRowSeparatorTint(theme.surface)
+        }
+        .onDelete { offsets in
+            for task in offsets.map({ items[$0] }) {
+                context.delete(task)
+            }
+            try? context.save()
+        }
+    }
+
+    private var empty: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                Image(systemName: "checklist")
+                    .font(.system(size: 56))
+                    .foregroundStyle(theme.textSecondary)
+                Text("No tasks yet")
+                    .font(theme.font(.title3, weight: .semibold))
+                Text("Say what you have to do, for example: “Tomorrow at ten call Tim and buy milk.”")
+                    .font(theme.font(.body))
+                    .foregroundStyle(theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                if !engine.isInstalled {
+                    TaskModelCard()
+                        .padding(.top, 12)
+                }
+            }
+            .padding(24)
+            .padding(.top, 48)
+        }
+    }
+}
+
+/// What the task model is, its size and the download button.
+struct TaskModelCard: View {
+    @Environment(\.theme) private var theme
+    @EnvironmentObject private var engine: TaskEngine
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Turn speech into tasks")
+                .font(theme.font(.headline))
+            Text("A second model reads the text and picks out what to do, when and for which list. It works on this iPhone, without the internet.")
+                .font(theme.font(.footnote))
+                .foregroundStyle(theme.textSecondary)
+            if case .downloading(let progress) = engine.state {
+                ProgressView(value: progress)
+                Text(String(localized: "Downloading…") + " \(Int(progress * 100))%")
+                    .font(theme.font(.footnote))
+                    .foregroundStyle(theme.textSecondary)
+            } else {
+                if case .failed(let message) = engine.state {
+                    Text(message)
+                        .font(theme.font(.footnote))
+                        .foregroundStyle(theme.accent)
+                }
+                Button {
+                    Task { await engine.install() }
+                } label: {
+                    Text(String(localized: "Download") + " · " + TaskModel.sizeText)
+                }
+                .buttonStyle(.factoryPrimary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .factoryCard()
+    }
+}

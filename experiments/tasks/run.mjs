@@ -8,15 +8,10 @@ import { findTime } from "./time.mjs";
 const [label, language, pid] = process.argv.slice(2);
 const lists = ["work", "personal", "home", "shopping", "health", "finance", "study", "other"];
 
+const prompt = JSON.parse(readFileSync(new URL("../../Sources/Tasks/TaskPrompt.json", import.meta.url), "utf8"));
 const bySource = language === "source";
 const instructions = {
-  source: `You turn a dictated voice note into a to-do list. The note is in Russian, Kazakh or a mix of both.
-Rules:
-- Return only things the speaker still has to do. Thoughts, stories, finished things and cancelled plans are not tasks. If there is nothing to do, return an empty list.
-- Every separate action is its own task. Things to buy in one trip are one task.
-- source: the exact piece of the note this task comes from, copied word for word, including its time words.
-- title: short, in the language of the note, in the speaker's own words, without the time words. Never translate.
-- list: the best fitting list.`,
+  source: prompt.system,
   en: `You turn a dictated voice note into a to-do list. The note is in Russian, Kazakh or a mix of both.
 Rules:
 - Return only things the speaker still has to do. Thoughts, stories, finished things and cancelled plans are not tasks. If there is nothing to do, return an empty list.
@@ -38,8 +33,7 @@ let examples = [
   ["Какой же вчера был длинный день.", { tasks: [] }],
 ];
 if (bySource) {
-  const sources = ["В среду в 7 вечера забрать Сашу с тренировки", "и ещё лампочки купить"];
-  examples = examples.map(([text, answer]) => [text, { tasks: answer.tasks.map((task, i) => ({ source: sources[i], title: task.title, list: task.list })) }]);
+  examples = prompt.examples.map((example) => [example.note, JSON.parse(example.answer)]);
 }
 const fields = bySource ? ["source", "title", "list"] : ["title", "when", "list"];
 const schema = {

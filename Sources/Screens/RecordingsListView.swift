@@ -7,6 +7,8 @@ struct RecordingsListView: View {
     @Environment(\.theme) private var theme
     @Environment(\.modelContext) private var context
     @EnvironmentObject private var engine: SpeechEngine
+    @EnvironmentObject private var tasks: TaskEngine
+    @EnvironmentObject private var queue: WorkQueue
     @Query(sort: \Recording.createdAt, order: .reverse) private var recordings: [Recording]
 
     @Environment(\.scenePhase) private var scenePhase
@@ -16,6 +18,12 @@ struct RecordingsListView: View {
     @State private var search = ""
     @State private var showSettings = false
     @State private var showRecorder = false
+    @AppStorage("homeSection") private var section = HomeSection.recordings
+
+    enum HomeSection: String {
+        case recordings
+        case tasks
+    }
 
     private var filtered: [Recording] {
         let query = search.trimmingCharacters(in: .whitespaces)
@@ -26,7 +34,9 @@ struct RecordingsListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ZStack(alignment: .bottom) {
-                if recordings.isEmpty {
+                if section == .tasks {
+                    TasksListView(search: search)
+                } else if recordings.isEmpty {
                     emptyState
                 } else {
                     list
@@ -35,11 +45,20 @@ struct RecordingsListView: View {
             }
             .factoryScreen()
             .navigationTitle("Soz")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Recording.self) { recording in
                 RecordingDetailView(recording: recording)
             }
             .searchable(text: $search, prompt: Text("Search in text"))
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("Section", selection: $section) {
+                        Text("Recordings").tag(HomeSection.recordings)
+                        Text("Tasks").tag(HomeSection.tasks)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 220)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showSettings = true
@@ -56,8 +75,12 @@ struct RecordingsListView: View {
             } message: {
                 Text("Allow the microphone for Soz in the Settings app to record.")
             }
-            .task(id: engine.isReady) {
-                await engine.transcribePending(in: context)
+            // Also on return to the app: work that iOS stopped in the background goes on.
+            .task(id: [engine.isReady, tasks.isInstalled, scenePhase == .active]) {
+                guard scenePhase == .active else { return }
+                Task {
+                    await queue.run(in: context)
+                }
             }
         }
         // On the stack, not the list: these must also work while a recording is open.
@@ -157,7 +180,7 @@ struct RecordingsListView: View {
         try? context.save()
         Analytics.shared.track("recording_saved")
         Task {
-            await engine.transcribePending(in: context)
+            await queue.run(in: context)
         }
     }
 

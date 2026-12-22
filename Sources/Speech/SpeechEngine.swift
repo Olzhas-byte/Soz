@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import TranscribeCpp
+import UIKit
 import WhisperKit
 import FactoryAnalytics
 import FactoryCore
@@ -25,6 +26,8 @@ final class SpeechEngine: ObservableObject {
     private var runner: Runner?
     private var isTranscribing = false
     private var isInstalling = false
+    /// The model is out of memory for a while to make room for the task model.
+    private var isParked = false
     private let supportedModels: Set<String>
     private let defaults = UserDefaults.standard
     private let log = FactoryCore.Log(category: "speech")
@@ -98,7 +101,7 @@ final class SpeechEngine: ObservableObject {
 
     /// Loads the already installed model at launch. Does nothing when there is none.
     func prepare() async {
-        guard runner == nil, !isBusy, let model = installedModel else { return }
+        guard runner == nil, !isParked, !isBusy, let model = installedModel else { return }
         let location = Self.location(of: model)
         guard FileManager.default.fileExists(atPath: location.path) else {
             installedModel = nil
@@ -146,7 +149,7 @@ final class SpeechEngine: ObservableObject {
             // Two large models do not fit in memory together: let the current
             // recording finish, then unload the old model before loading the new one.
             state = .loading
-            while isTranscribing {
+            while isTranscribing || isParked {
                 try await Task.sleep(for: .milliseconds(200))
             }
             runner = nil
@@ -163,11 +166,46 @@ final class SpeechEngine: ObservableObject {
         }
     }
 
+    /// Something waits and can be transcribed now.
+    func hasWork(in context: ModelContext) -> Bool {
+        isReady && (!isBusy || runner != nil) && fetchAll(in: context).contains { $0.status == .waiting }
+    }
+
+    /// Frees the memory of the model. It loads again when the next recording needs it.
+    /// False when a model is being loaded right now.
+    func park() -> Bool {
+        guard !isTranscribing, state != .loading else { return false }
+        isParked = true
+        // The small English model takes little memory and is slow to start again.
+        if installedModel != .baseEnglish {
+            runner = nil
+        }
+        return true
+    }
+
+    func unpark() {
+        isParked = false
+    }
+
     /// Transcribes every waiting recording, oldest first. Safe to call repeatedly.
-    func transcribePending(in context: ModelContext) async {
-        guard let runner, !isTranscribing else { return }
+    /// `onDone` runs for each finished one before it is saved.
+    /// False when iOS stopped the work because the app is in the background.
+    @discardableResult
+    func transcribePending(in context: ModelContext, onDone: (Recording) -> Void = { _ in }) async -> Bool {
+        guard isReady, !isTranscribing, !isParked, !isBusy || runner != nil else { return true }
         isTranscribing = true
         defer { isTranscribing = false }
+
+        if runner == nil, let model = installedModel, hasWork(in: context) {
+            do {
+                try await load(model, at: Self.location(of: model))
+            } catch {
+                log.error("reload failed: \(error.localizedDescription)")
+                isReady = false
+                state = .failed(String(localized: "Could not load the model. Try downloading it again."))
+            }
+        }
+        guard let runner else { return true }
 
         let language = languages.count == 1 ? languages.first?.rawValue : nil
 
@@ -183,17 +221,25 @@ final class SpeechEngine: ObservableObject {
 
             do {
                 let text = try await Self.transcribe(runner, url: url, language: language)
-                guard !next.isDeleted else { continue }
+                guard !next.isDeleted, next.modelContext != nil else { continue }
                 next.transcript = text
                 next.status = .done
+                onDone(next)
                 Analytics.shared.track("transcription_finished")
             } catch {
                 log.error("transcription failed: \(error.localizedDescription)")
-                guard !next.isDeleted else { continue }
+                guard !next.isDeleted, next.modelContext != nil else { continue }
+                // iOS takes the graphics chip away from apps in the background; try again on return.
+                if UIApplication.shared.applicationState != .active {
+                    next.status = .waiting
+                    try? context.save()
+                    return false
+                }
                 next.status = .failed
             }
             try? context.save()
         }
+        return true
     }
 
     private func fetchAll(in context: ModelContext) -> [Recording] {
@@ -340,7 +386,7 @@ final class SpeechEngine: ObservableObject {
         )
     }
 
-    private static func memoryMegabytes() -> Double {
+    static func memoryMegabytes() -> Double {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
         let result = withUnsafeMutablePointer(to: &info) { pointer in

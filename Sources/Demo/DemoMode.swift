@@ -3,7 +3,7 @@ import SwiftData
 import SwiftUI
 
 /// Sample data and fixed screens for store screenshots and automated checks.
-/// Debug builds only. Launch with `-demo list | detail | recorder | setup`.
+/// Debug builds only. Launch with `-demo list | detail | tasks | recorder | setup | settings | widget`.
 enum DemoMode {
     static var screen: String? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -34,16 +34,50 @@ enum DemoMode {
         ]
     }
 
+    private static func draft(_ russian: String, _ english: String, _ list: TaskList, when: String = "", day: Int? = nil, hour: Int? = nil) -> TaskDraft {
+        let calendar = Calendar.current
+        var due = day.flatMap { calendar.date(byAdding: .day, value: $0, to: calendar.startOfDay(for: Date())) }
+        if let hour, let start = due { due = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: start) }
+        return TaskDraft(title: isRussian ? russian : english, when: when, due: due, dueHasTime: hour != nil, list: list)
+    }
+
+    private static var meetingTasks: [TaskDraft] {
+        [
+            draft("Подготовить смету", "Prepare the budget", .work, when: "by", day: 3),
+            draft("Созвон с командой", "Call with the team", .work, day: 5, hour: 11),
+        ]
+    }
+
+    private static var errandTasks: [TaskDraft] {
+        [
+            draft("Купить хлеб, молоко и кофе", "Buy bread, milk and coffee", .shopping),
+            draft("Забрать посылку", "Collect the parcel", .personal, when: "до by", day: 0, hour: 20),
+            draft("Позвонить маме", "Call mom", .personal, day: 1),
+        ]
+    }
+
     @MainActor
     static func makeContainer() -> ModelContainer {
         let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try! ModelContainer(for: Recording.self, configurations: configuration)
+        let container = try! ModelContainer(for: Recording.self, TaskItem.self, configurations: configuration)
         for sample in samples {
             let recording = Recording(fileName: "demo.m4a", duration: sample.duration)
             recording.createdAt = Date().addingTimeInterval(-sample.minutesAgo * 60)
             recording.transcript = sample.text
             recording.status = .done
             container.mainContext.insert(recording)
+            if sample.minutesAgo == 60 * 22 {
+                recording.taskStatus = .done
+                for (position, draft) in meetingTasks.enumerated() {
+                    container.mainContext.insert(TaskItem(draft: draft, position: position, recording: recording))
+                }
+            }
+            if sample.minutesAgo == 95 {
+                recording.taskStatus = .done
+                for (position, draft) in errandTasks.enumerated() {
+                    container.mainContext.insert(TaskItem(draft: draft, position: position, recording: recording))
+                }
+            }
         }
         try? container.mainContext.save()
         return container
@@ -74,6 +108,7 @@ struct DemoRootView: View {
 
     @Query(sort: \Recording.createdAt, order: .reverse) private var recordings: [Recording]
     @StateObject private var recorder = AudioRecorder()
+    @EnvironmentObject private var tasks: TaskEngine
 
     var body: some View {
         switch screen {
@@ -88,12 +123,21 @@ struct DemoRootView: View {
                 .background(Color(white: 0.35))
         case "selftest":
             SelfTestView()
+        case "tasktest":
+            TaskSelfTestView()
+        case "tasks":
+            RecordingsListView()
+                .onAppear {
+                    tasks.showInstalledForDemo()
+                    UserDefaults.standard.set("tasks", forKey: "homeSection")
+                }
         case "detail":
             NavigationStack {
                 if recordings.count > 2 {
                     RecordingDetailView(recording: recordings[2])
                 }
             }
+            .onAppear { tasks.showInstalledForDemo() }
         case "recorder":
             RecorderView(recorder: recorder, onStop: {}, onCancel: {})
                 .onAppear { recorder.showDemo() }
@@ -103,6 +147,7 @@ struct DemoRootView: View {
             }
         default:
             RecordingsListView()
+                .onAppear { UserDefaults.standard.set("recordings", forKey: "homeSection") }
         }
     }
 }

@@ -5,10 +5,17 @@ import FactoryDesign
 
 @main
 struct SozApp: App {
-    @StateObject private var engine = SpeechEngine()
+    @StateObject private var engine: SpeechEngine
+    @StateObject private var tasks: TaskEngine
+    @StateObject private var queue: WorkQueue
     private let container: ModelContainer
 
     init() {
+        let engine = SpeechEngine()
+        let tasks = TaskEngine()
+        _engine = StateObject(wrappedValue: engine)
+        _tasks = StateObject(wrappedValue: tasks)
+        _queue = StateObject(wrappedValue: WorkQueue(speech: engine, tasks: tasks))
         Analytics.shared.add(ConsoleAnalyticsProvider())
         #if DEBUG
         if DemoMode.screen != nil {
@@ -16,13 +23,15 @@ struct SozApp: App {
             return
         }
         #endif
-        container = try! ModelContainer(for: Recording.self)
+        container = try! ModelContainer(for: Recording.self, TaskItem.self)
     }
 
     var body: some Scene {
         WindowGroup {
             content
                 .environmentObject(engine)
+                .environmentObject(tasks)
+                .environmentObject(queue)
                 .theme(AppContent.theme)
                 .preferredColorScheme(.dark)
                 .onOpenURL { RecordingRequest.shared.handle($0) }

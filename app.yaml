@@ -14,4 +14,5 @@ modules:
 dependencies:
   - WhisperKit 1.2.0
   - transcribe.cpp 0.6.0
+  - llama.cpp b13633
 status: review # draft | testflight | review | live

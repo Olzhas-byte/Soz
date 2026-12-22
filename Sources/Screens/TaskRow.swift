@@ -1,0 +1,155 @@
+import SwiftData
+import SwiftUI
+import FactoryAnalytics
+import FactoryDesign
+
+/// One task: tick it off, move it to another list with the icon, tap the text to edit.
+struct TaskRow: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.modelContext) private var context
+
+    let task: TaskItem
+    let onEdit: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Button {
+                task.isDone.toggle()
+                try? context.save()
+                Analytics.shared.track("task_toggled")
+            } label: {
+                Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(task.isDone ? theme.accent : theme.textSecondary)
+            }
+            .accessibilityLabel(Text(task.isDone ? String(localized: "Mark as not done") : String(localized: "Mark as done")))
+
+            Button(action: onEdit) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(task.title)
+                        .font(theme.font(.body))
+                        .strikethrough(task.isDone)
+                        .foregroundStyle(task.isDone ? theme.textSecondary : theme.textPrimary)
+                        .multilineTextAlignment(.leading)
+                    if let time = task.timeText {
+                        Text(time)
+                            .font(theme.font(.footnote))
+                            .foregroundStyle(task.isOverdue ? theme.accent : theme.textSecondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+
+            Menu {
+                Picker("List", selection: Binding(
+                    get: { task.list },
+                    set: { list in
+                        task.list = list
+                        task.isEdited = true
+                        try? context.save()
+                    }
+                )) {
+                    ForEach(TaskList.allCases, id: \.self) { list in
+                        Label(list.title, systemImage: list.icon).tag(list)
+                    }
+                }
+            } label: {
+                Image(systemName: task.list.icon)
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(width: 32, height: 24)
+            }
+            .accessibilityLabel(Text("List") + Text(verbatim: ": " + task.list.title))
+        }
+        // Several buttons in one list row work separately only with an explicit style.
+        .buttonStyle(.plain)
+        .padding(.vertical, 6)
+    }
+}
+
+/// Everything about a task that can be changed.
+struct TaskEditView: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+
+    let task: TaskItem
+
+    @State private var title = ""
+    @State private var list = TaskList.other
+    @State private var hasDay = false
+    @State private var hasTime = false
+    @State private var due = Date()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Task", text: $title, axis: .vertical)
+                    Picker("List", selection: $list) {
+                        ForEach(TaskList.allCases, id: \.self) { list in
+                            Label(list.title, systemImage: list.icon).tag(list)
+                        }
+                    }
+                }
+                Section {
+                    Toggle("Date", isOn: $hasDay.animation())
+                    if hasDay {
+                        DatePicker("Day", selection: $due, displayedComponents: .date)
+                        Toggle("Time", isOn: $hasTime.animation())
+                        if hasTime {
+                            DatePicker("Time", selection: $due, displayedComponents: .hourAndMinute)
+                        }
+                    }
+                } footer: {
+                    if !task.when.isEmpty {
+                        Text(String(localized: "You said:") + " " + task.when)
+                    }
+                }
+                Section {
+                    Button("Delete task", role: .destructive) {
+                        context.delete(task)
+                        try? context.save()
+                        dismiss()
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .factoryScreen()
+            .tint(theme.accent)
+            .navigationTitle("Task")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .onAppear {
+            title = task.title
+            list = task.list
+            hasDay = task.due != nil
+            hasTime = task.dueHasTime
+            due = task.due ?? Date()
+        }
+    }
+
+    private func save() {
+        let newDue = hasDay ? (hasTime ? due : Calendar.current.startOfDay(for: due)) : nil
+        if newDue != task.due || hasTime != task.dueHasTime {
+            task.due = newDue
+            task.dueHasTime = hasDay && hasTime
+            // The spoken words no longer describe the date.
+            task.when = ""
+        }
+        task.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        task.list = list
+        task.isEdited = true
+        try? context.save()
+        dismiss()
+    }
+}

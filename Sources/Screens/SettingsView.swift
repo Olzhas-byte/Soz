@@ -30,6 +30,12 @@ struct SettingsView: View {
                         .factoryCard()
                     }
 
+                    NavigationLink {
+                        TaskSettingsView()
+                    } label: {
+                        row("Tasks", icon: "chevron.right")
+                    }
+
                     Label("Recordings and text stay on this iPhone. Nothing is sent anywhere.", systemImage: "lock.fill")
                         .font(theme.font(.footnote))
                         .foregroundStyle(theme.textSecondary)

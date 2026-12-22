@@ -16,6 +16,9 @@ final class Recording {
     var fileName: String
     var transcript: String
     var statusRaw: String
+    /// Default values let recordings made before version 1.1 open without a migration plan.
+    var taskStatusRaw: String = "none"
+    @Relationship(deleteRule: .nullify, inverse: \TaskItem.recording) var tasks: [TaskItem] = []
 
     init(fileName: String, duration: TimeInterval) {
         self.createdAt = Date()
@@ -28,6 +31,11 @@ final class Recording {
     var status: TranscriptionStatus {
         get { TranscriptionStatus(rawValue: statusRaw) ?? .waiting }
         set { statusRaw = newValue.rawValue }
+    }
+
+    var taskStatus: TaskSearchStatus {
+        get { TaskSearchStatus(rawValue: taskStatusRaw) ?? .none }
+        set { taskStatusRaw = newValue.rawValue }
     }
 
     var fileURL: URL {

@@ -1,7 +1,11 @@
-name: Speech self-test
+name: Self-test
 
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        description: speech or tasks
+        default: tasks
 
 jobs:
   selftest:
@@ -14,5 +18,7 @@ jobs:
           repository: Olzhas-byte/app-factory
           path: .factory
       - run: bash .factory/scripts/build-app.sh .
-      - run: bash scripts/selftest.sh "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Soz.app"
+      - run: bash "scripts/$SCRIPT.sh" "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Soz.app"
+        env:
+          SCRIPT: ${{ inputs.what == 'speech' && 'selftest' || 'tasktest' }}
         timeout-minutes: 15

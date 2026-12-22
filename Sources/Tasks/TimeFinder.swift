@@ -265,8 +265,8 @@ struct TimeFinder {
     }
 
     private func clock(in words: String) -> (hour: Int, minute: Int)? {
-        if Self.match("(?:в|до|к|после) полд|noon", words) != nil { return (12, 0) }
-        if Self.match("полноч|midnight", words) != nil { return (23, 59) }
+        if Self.match("(?:в|до|к|после) пол(?:д|удн)|noon", words) != nil { return (12, 0) }
+        if Self.match("полноч|полуноч|midnight", words) != nil { return (23, 59) }
 
         var hour: Int
         var minute = 0
