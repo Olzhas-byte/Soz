@@ -41,6 +41,8 @@ struct TimeFinder {
         result = result
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .replacingOccurrences(of: "\\s+([,.])", with: "$1", options: .regularExpression)
+            // What was left of "on Tuesday, or rather on Wednesday".
+            .replacingOccurrences(of: "(?:[\\s,]+(?:нет|точнее|вернее|то есть|no|or rather|rather|actually|i mean))+[\\s,.]*$", with: "", options: [.regularExpression, .caseInsensitive])
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:-–—"))
         return result.split(separator: " ").count >= 2 ? result : phrase
     }

@@ -87,6 +87,7 @@ let titles: [(String, String)] = [
     ("Забронировать гостиницу в Астане на 5 января", "Забронировать гостиницу в Астане"),
     ("Летом отдыхать", "Летом отдыхать"),
     ("Полить цветы", "Полить цветы"),
+    ("Встретиться с юристом во вторник, точнее в среду, в два часа дня", "Встретиться с юристом"),
     ("Send the report by Friday", "Send the report"),
 ]
 for (title, expected) in titles { check("title " + title, TimeFinder.removingTime(from: title), expected) }
