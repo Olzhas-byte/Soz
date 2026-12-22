@@ -17,6 +17,11 @@ jobs:
         with:
           repository: Olzhas-byte/app-factory
           path: .factory
+      # What the app's scripts/prepare.sh fetches or compiles. A changed script starts afresh.
+      - uses: actions/cache@v4
+        with:
+          path: Vendor
+          key: vendor-simulator-${{ hashFiles('scripts/prepare.sh') }}
       - run: bash .factory/scripts/build-app.sh .
       - run: bash "scripts/$SCRIPT.sh" "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Soz.app"
         env:
