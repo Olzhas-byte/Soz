@@ -1,8 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Runs the two models one after the other: speech to text first, then text to tasks.
-/// Both in memory at once is more than an iPhone may allow.
+/// Speech to text first, then text to tasks.
 @MainActor
 final class WorkQueue: ObservableObject {
     let speech: SpeechEngine
@@ -30,7 +29,7 @@ final class WorkQueue: ObservableObject {
         repeat {
             runAgain = false
             let isFinished = await speech.transcribePending(in: context) { [tasks] recording in
-                if tasks.isInstalled, tasks.isAutomatic, !recording.transcript.isEmpty {
+                if tasks.isEnabled, tasks.isAutomatic, !recording.transcript.isEmpty {
                     recording.taskStatus = .waiting
                 }
             }
@@ -39,10 +38,8 @@ final class WorkQueue: ObservableObject {
             guard isFinished || runAgain else { return }
             guard isFinished else { continue }
 
-            if tasks.hasWork(in: context), speech.park() {
-                let isDone = await tasks.findPending(in: context) { [speech] in speech.hasWork(in: context) }
-                speech.unpark()
-                guard isDone || runAgain else { return }
+            if tasks.hasWork(in: context) {
+                await tasks.findPending(in: context) { [speech] in speech.hasWork(in: context) }
                 if speech.hasWork(in: context) { runAgain = true }
             }
         } while runAgain

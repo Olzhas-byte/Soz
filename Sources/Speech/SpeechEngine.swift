@@ -28,8 +28,6 @@ final class SpeechEngine: ObservableObject {
 
     private var runner: Runner?
     private var isInstalling = false
-    /// The model is out of memory for a while to make room for the task model.
-    @Published private var isParked = false
     /// Bytes of each file of the model that is being downloaded.
     private var received: [String: Int64] = [:]
     private let supportedModels: Set<String>
@@ -157,7 +155,7 @@ final class SpeechEngine: ObservableObject {
 
     /// Loads the already installed model at launch. Does nothing when there is none.
     func prepare() async {
-        guard runner == nil, !isParked, !isBusy, let model = installedModel else { return }
+        guard runner == nil, !isBusy, let model = installedModel else { return }
         let location = Self.location(of: model)
         guard FileManager.default.fileExists(atPath: location.path) else {
             installedModel = nil
@@ -208,7 +206,7 @@ final class SpeechEngine: ObservableObject {
             // Two large models do not fit in memory together: let the current
             // recording finish, then unload the old model before loading the new one.
             state = .loading
-            while isTranscribing || isParked {
+            while isTranscribing {
                 try await Task.sleep(for: .milliseconds(200))
             }
             runner = nil
@@ -238,9 +236,9 @@ final class SpeechEngine: ObservableObject {
 
     private struct LoadFailure: Error {}
 
-    /// Not while the model works, for recordings or for tasks found in them.
+    /// Not while the model works.
     var canRemove: Bool {
-        !isBusy && !isTranscribing && !isParked
+        !isBusy && !isTranscribing
     }
 
     /// Frees the space of the model. Recordings and their text stay.
@@ -306,28 +304,12 @@ final class SpeechEngine: ObservableObject {
         isReady && canUseModel && fetchAll(in: context).contains { $0.status == .waiting }
     }
 
-    /// Frees the memory of the model. It loads again when the next recording needs it.
-    /// False when a model is being loaded right now.
-    func park() -> Bool {
-        guard !isTranscribing, state != .loading else { return false }
-        isParked = true
-        // The small English model takes little memory and is slow to start again.
-        if installedModel != .baseEnglish {
-            runner = nil
-        }
-        return true
-    }
-
-    func unpark() {
-        isParked = false
-    }
-
     /// Transcribes every waiting recording, oldest first. Safe to call repeatedly.
     /// `onDone` runs for each finished one before it is saved.
     /// False when iOS stopped the work because the app is in the background.
     @discardableResult
     func transcribePending(in context: ModelContext, onDone: (Recording) -> Void = { _ in }) async -> Bool {
-        guard isReady, !isTranscribing, !isParked, canUseModel else { return true }
+        guard isReady, !isTranscribing, canUseModel else { return true }
         isTranscribing = true
         defer {
             isTranscribing = false

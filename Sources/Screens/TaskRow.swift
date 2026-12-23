@@ -11,6 +11,12 @@ struct TaskRow: View {
     let task: TaskItem
     let onEdit: () -> Void
 
+    @EnvironmentObject private var reminders: TaskReminders
+
+    private var hasAlarm: Bool {
+        reminders.enabled.contains(.alarms) && task.plan.alarm() != nil
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Button {
@@ -36,7 +42,8 @@ struct TaskRow: View {
                         .foregroundStyle(task.isDone ? theme.textSecondary : theme.textPrimary)
                         .multilineTextAlignment(.leading)
                     if let time = task.timeText {
-                        Text(time)
+                        // The clock stands for an alarm that is really set.
+                        (hasAlarm ? Text(Image(systemName: "alarm")) + Text(verbatim: " " + time) : Text(time))
                             .font(theme.font(.footnote))
                             .foregroundStyle(task.isOverdue ? theme.accent : theme.textSecondary)
                     }
@@ -80,6 +87,7 @@ struct TaskEditView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var engine: TaskEngine
+    @EnvironmentObject private var reminders: TaskReminders
     @ObservedObject private var request = RecordingRequest.shared
 
     let task: TaskItem
@@ -89,6 +97,8 @@ struct TaskEditView: View {
     @State private var hasDay = false
     @State private var hasTime = false
     @State private var due = Date()
+    @State private var isAlarm = false
+    @State private var isDenied = false
 
     var body: some View {
         NavigationStack {
@@ -108,6 +118,10 @@ struct TaskEditView: View {
                         Toggle("Time", isOn: $hasTime.animation())
                         if hasTime {
                             DatePicker("Time", selection: $due, displayedComponents: .hourAndMinute)
+                            if TaskReminders.hasAlarms {
+                                Toggle("Alarm", isOn: Binding(get: { isAlarm }, set: setAlarm))
+                                    .modifier(PermissionAlert(isPresented: $isDenied))
+                            }
                         }
                     }
                 } footer: {
@@ -115,7 +129,9 @@ struct TaskEditView: View {
                         if !task.when.isEmpty {
                             Text(String(localized: "You said:") + " " + task.when)
                         }
-                        Text("Soz shows the date but does not send reminders yet.")
+                        if hasDay, !reminders.enabled.contains(.notifications) {
+                            Text("Reminders are off. Turn them on in Settings, Tasks.")
+                        }
                     }
                 }
                 Section {
@@ -155,12 +171,25 @@ struct TaskEditView: View {
             hasDay = task.due != nil
             hasTime = task.dueHasTime
             due = task.due ?? Date()
+            isAlarm = task.isAlarm && (!TaskReminders.hasAlarms || reminders.enabled.contains(.alarms))
+        }
+    }
+
+    /// The first alarm asks for the permission.
+    private func setAlarm(_ isOn: Bool) {
+        guard isOn else {
+            isAlarm = false
+            return
+        }
+        Task {
+            isAlarm = await reminders.set(.alarms, on: true)
+            isDenied = !isAlarm
         }
     }
 
     private var isChanged: Bool {
         title != task.title || list != task.list || hasDay != (task.due != nil)
-            || (hasDay && (due != task.due || hasTime != task.dueHasTime))
+            || (hasDay && (due != task.due || hasTime != task.dueHasTime || isAlarm != task.isAlarm))
     }
 
     /// After the screen has closed: until then it still shows the task.
@@ -185,6 +214,7 @@ struct TaskEditView: View {
         }
         task.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         task.list = list
+        task.isAlarm = isAlarm && hasDay && hasTime
         task.isEdited = true
         try? context.save()
         dismiss()

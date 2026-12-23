@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs on a macOS runner after the simulator build: opens an old database and splits
-# a few notes into tasks with the app's own code, then prints the results.
+# Runs on a macOS runner after the simulator build: opens an old database and sends
+# a few notes to the server like the app does, then prints the results.
 set -euo pipefail
 app="${1:?path to Soz.app}"
 log="$(mktemp)"

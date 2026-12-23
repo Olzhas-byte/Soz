@@ -66,7 +66,7 @@ struct LanguageSetupView: View {
                                 .contentShape(Rectangle())
                         }
                     }
-                    Text(String(localized: "Finding tasks in recordings needs one more model. You can download it later:") + " " + TaskModel.sizeText)
+                    Text("Soz can also sort what you say into tasks. That part works through AI on a server, and you can turn it on later.")
                         .font(theme.font(.footnote))
                         .foregroundStyle(theme.textSecondary)
                 }

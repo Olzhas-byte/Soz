@@ -191,17 +191,12 @@ struct RecordingDetailView: View {
             .factoryCard()
         }
 
-        if !tasks.isInstalled {
-            TaskModelCard()
+        if !tasks.isEnabled {
+            TaskConsentCard()
         } else {
             switch recording.taskStatus {
             case .waiting, .working:
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text(tasks.workingText)
-                        .foregroundStyle(theme.textSecondary)
-                }
-                .font(theme.font(.body))
+                TaskProgress()
             case .none, .done, .failed:
                 if recording.taskStatus == .failed {
                     Text("Could not find tasks. Try again.")

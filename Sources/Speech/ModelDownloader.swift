@@ -16,7 +16,6 @@ final class ModelDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Se
     static let speech = ModelDownloader(id: "speech")
     /// Whisper models have two large files. Both start at once, because iOS cannot start the second one without the app.
     static let speechSecond = ModelDownloader(id: "speechSecond")
-    static let tasks = ModelDownloader(id: "tasks")
 
     private struct Job {
         let file: ModelFile
@@ -63,7 +62,7 @@ final class ModelDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Se
     static func received(_ file: ModelFile) -> Int64 {
         if isComplete(file) { return file.bytes }
         guard FileManager.default.fileExists(atPath: resumeFile(for: file).path)
-            || [speech, speechSecond, tasks].contains(where: \.isUnfinished) else { return 0 }
+            || [speech, speechSecond].contains(where: \.isUnfinished) else { return 0 }
         return min(file.bytes, Int64(UserDefaults.standard.integer(forKey: receivedKey(file))))
     }
 

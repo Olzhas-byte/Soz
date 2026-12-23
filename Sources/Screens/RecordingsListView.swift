@@ -97,19 +97,26 @@ struct RecordingsListView: View {
                 await queue.run(in: context)
             }
         }
-        // The first thing to see after the download is tasks from what was already said.
-        .onChange(of: tasks.isInstalled) { _, isInstalled in
-            if isInstalled, tasks.isAutomatic {
+        // The first thing to see after the consent is tasks from what was already said. The consent names the number.
+        .onChange(of: tasks.isEnabled) { _, isEnabled in
+            if isEnabled {
                 queue.findTasks(inOlder: recordings, limit: 5, context: context)
             }
         }
         // Also on return to the app: work that iOS stopped in the background goes on.
-        .task(id: [engine.isReady, tasks.isInstalled, scenePhase == .active]) {
+        .task(id: [engine.isReady, tasks.isEnabled, scenePhase == .active]) {
             guard scenePhase == .active else { return }
             Task {
                 await queue.run(in: context)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: Connection.restored)) { _ in
+            guard tasks.hasWork(in: context) else { return }
+            Task {
+                await queue.run(in: context)
+            }
+        }
+        .modifier(TaskSync())
         .fullScreenCover(isPresented: $showRecorder) {
             RecorderView(recorder: recorder, onStop: finishRecording, onCancel: cancelRecording)
         }
@@ -270,8 +277,8 @@ struct RecordingsListView: View {
         context.insert(recording)
         try? context.save()
         Analytics.shared.track("recording_saved")
-        if section == .tasks, !tasks.isInstalled {
-            // Without the task model nothing would change here; the recording is on the other side.
+        if section == .tasks, !tasks.isEnabled {
+            // Without the consent nothing would change here; the recording is on the other side.
             section = .recordings
         }
         Task {

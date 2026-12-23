@@ -22,8 +22,8 @@ enum VersionOne {
     }
 }
 
-/// `-demo tasktest`: opens a version 1.0 database, then downloads the task model and
-/// splits a few notes with the app's own code. Prints TASKTEST lines for the CI log.
+/// `-demo tasktest`: opens a version 1.0 database, then sends a few notes
+/// to the server like the app does. Prints TASKTEST lines for the CI log.
 struct TaskSelfTestView: View {
     private static let notes = [
         "Завтра в 10 утра позвонить Тимуру, а ещё купить молоко и до пятницы сдать отчёт.",
@@ -40,17 +40,13 @@ struct TaskSelfTestView: View {
             .task {
                 do {
                     try checkMigration()
-                    try await TaskModel.download { _ in }
-                    let start = Date()
-                    let runner = try await TaskEngine.load()
-                    print(String(format: "TASKTEST loaded in %.1fs", Date().timeIntervalSince(start)))
                     for note in Self.notes {
                         let start = Date()
-                        let drafts = try await TaskEngine.find(in: note, spokenAt: Date(), with: runner)
+                        let drafts = try await TaskServer.find(in: note, spokenAt: Date())
                         let lines = drafts.map { "[\($0.title) | \($0.when) | \($0.due?.formatted() ?? "-") | \($0.list.rawValue)]" }
                         print(String(format: "TASKTEST %.1fs ", Date().timeIntervalSince(start)) + note + " => " + lines.joined(separator: " "))
                     }
-                    print(String(format: "TASKTEST OK memory=%.0fMB", SpeechEngine.memoryMegabytes()))
+                    print("TASKTEST OK")
                 } catch {
                     print("TASKTEST FAIL \(error)")
                 }

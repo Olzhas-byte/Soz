@@ -1,4 +1,4 @@
-// Runs the app's own rules over the model's answers: one {"note","answer"} per line in, one list of tasks out.
+// Shows what the app makes of the server's answers: apply answers.json
 import Foundation
 
 var calendar = Calendar(identifier: .gregorian)
@@ -9,12 +9,12 @@ let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hou
 let format = DateFormatter()
 format.calendar = calendar
 format.timeZone = calendar.timeZone
-format.dateFormat = "MM-dd HH:mm"
-struct Input: Decodable { var note: String; var answer: String }
-struct Output: Encodable { var title: String; var when: String; var list: String; var due: String? }
-while let line = readLine() {
-    let input = try JSONDecoder().decode(Input.self, from: Data(line.utf8))
-    let drafts = (try? TaskRules.drafts(from: input.answer, note: input.note, now: now, calendar: calendar)) ?? []
-    let output = drafts.map { Output(title: $0.title, when: $0.when, list: $0.list.rawValue, due: $0.due.map(format.string)) }
-    print(String(data: try JSONEncoder().encode(output), encoding: .utf8)!)
+let notes = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))) as! [[String: Any]]
+for note in notes {
+    let drafts = try TaskRules.drafts(from: JSONSerialization.data(withJSONObject: note), now: now, calendar: calendar)
+    print(note["note"]!)
+    for draft in drafts {
+        format.dateFormat = draft.dueHasTime ? "MM-dd HH:mm" : "MM-dd"
+        print("    \(draft.title) | \(draft.when) | \(draft.due.map(format.string) ?? "-") | \(draft.list.rawValue)\(draft.isAlarm ? " | ALARM" : "")")
+    }
 }

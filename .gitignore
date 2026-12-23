@@ -17,3 +17,4 @@ build/
 
 # Fetched on CI by scripts/prepare.sh
 Vendor/
+/server/node_modules/

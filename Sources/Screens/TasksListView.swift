@@ -9,6 +9,7 @@ struct TasksListView: View {
     @EnvironmentObject private var engine: TaskEngine
     @EnvironmentObject private var queue: WorkQueue
     @EnvironmentObject private var speech: SpeechEngine
+    @EnvironmentObject private var reminders: TaskReminders
     @Query(sort: \TaskItem.createdAt, order: .reverse) private var tasks: [TaskItem]
     @Query(filter: #Predicate<Recording> { $0.taskStatusRaw == "waiting" || $0.taskStatusRaw == "working" || $0.statusRaw == "transcribing" || $0.statusRaw == "waiting" })
     private var unfinished: [Recording]
@@ -61,7 +62,7 @@ struct TasksListView: View {
     /// Why the newest recording gave no tasks.
     @ViewBuilder
     private var lastResult: some View {
-        if engine.isInstalled, search.isEmpty, let last = recordings.first, last.tasks.isEmpty {
+        if engine.isEnabled, search.isEmpty, let last = recordings.first, last.tasks.isEmpty {
             if last.taskStatus == .done || (last.status == .done && last.transcript.isEmpty) {
                 Text("No tasks in the last recording.")
                     .font(theme.font(.footnote))
@@ -86,7 +87,7 @@ struct TasksListView: View {
 
     var body: some View {
         Group {
-            if tasks.isEmpty, inProgress.isEmpty || !engine.isInstalled {
+            if tasks.isEmpty, inProgress.isEmpty || !engine.isEnabled {
                 empty
             } else {
                 list
@@ -99,31 +100,22 @@ struct TasksListView: View {
 
     private var list: some View {
         List {
-            if !engine.isInstalled {
-                TaskModelCard()
+            if !engine.isEnabled {
+                TaskConsentCard()
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
-            if engine.isInstalled, !inProgress.isEmpty {
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text(engine.workingText)
-                        .foregroundStyle(theme.textSecondary)
-                }
-                .font(theme.font(.body))
+            if engine.isEnabled, !inProgress.isEmpty {
+                TaskProgress()
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
             lastResult
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-            if filtered.contains(where: { !$0.isDone && $0.due != nil }) {
-                Text("Soz shows the date but does not send reminders yet.")
-                    .font(theme.font(.footnote))
-                    .foregroundStyle(theme.textSecondary)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
+            reminderOffer
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             if filtered.isEmpty, !search.isEmpty {
                 Text("Nothing found")
                     .font(theme.font(.body))
@@ -176,6 +168,16 @@ struct TasksListView: View {
         .scrollContentBackground(.hidden)
     }
 
+    /// A date alone reminds of nothing, so the switch is offered where the dates are.
+    @ViewBuilder
+    private var reminderOffer: some View {
+        if TaskReminders.hasAlarms, !reminders.enabled.contains(.alarms), tasks.contains(where: { $0.plan.alarm() != nil }) {
+            ReminderOffer(kind: .alarms, title: "Turn on the alarm", icon: "alarm")
+        } else if !reminders.enabled.contains(.notifications), tasks.contains(where: { $0.plan.reminder(minutesBefore: 0) != nil }) {
+            ReminderOffer(kind: .notifications, title: "Remind me about tasks", icon: "bell")
+        }
+    }
+
     private func rows(_ items: [TaskItem]) -> some View {
         ForEach(items) { task in
             TaskRow(task: task) { editing = task }
@@ -193,7 +195,7 @@ struct TasksListView: View {
     @ViewBuilder
     private var olderButton: some View {
         let count = WorkQueue.unsearched(in: older).count
-        if engine.isInstalled, count > 0 {
+        if engine.isEnabled, count > 0 {
             Button {
                 queue.findTasks(inOlder: older, context: context)
             } label: {
@@ -211,8 +213,8 @@ struct TasksListView: View {
                     .foregroundStyle(theme.textSecondary)
                 Text("No tasks yet")
                     .font(theme.font(.title3, weight: .semibold))
-                Text(!engine.isInstalled && speech.installedModel != nil && !WorkQueue.unsearched(in: older).isEmpty
-                    ? "Download the model below, and Soz will find the tasks in what you have already said."
+                Text(!engine.isEnabled && speech.installedModel != nil && !WorkQueue.unsearched(in: older).isEmpty
+                    ? "Turn it on below, and Soz will find the tasks in what you have already said."
                     : "Say what you have to do, for example: “Tomorrow at ten call Tim and buy milk.”")
                     .font(theme.font(.body))
                     .foregroundStyle(theme.textSecondary)
@@ -220,9 +222,9 @@ struct TasksListView: View {
                 lastResult
                 if speech.installedModel == nil {
                     // Tasks come from text, so the speech model goes first.
-                    if !(recordings.first?.status == .waiting && engine.isInstalled) { SpeechModelCard() }
-                } else if !engine.isInstalled {
-                    TaskModelCard()
+                    if !(recordings.first?.status == .waiting && engine.isEnabled) { SpeechModelCard() }
+                } else if !engine.isEnabled {
+                    TaskConsentCard()
                         .padding(.top, 12)
                 }
                 olderButton
@@ -235,32 +237,32 @@ struct TasksListView: View {
     }
 }
 
-/// What the task model is, its size and the download button.
-struct TaskModelCard: View {
+/// The search for tasks is going on, or what it is waiting for.
+struct TaskProgress: View {
     @Environment(\.theme) private var theme
+    @Environment(\.modelContext) private var context
     @EnvironmentObject private var engine: TaskEngine
+    @EnvironmentObject private var queue: WorkQueue
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Turn speech into tasks")
-                .font(theme.font(.headline))
-            Text("A second model reads the text and picks out what to do, when and for which list. It works on this iPhone, without the internet.")
-                .font(theme.font(.footnote))
-                .foregroundStyle(theme.textSecondary)
-            if case .downloading(let progress) = engine.state {
-                DownloadStatusView(fraction: progress, bytes: TaskModel.bytes, onCancel: { engine.cancelDownload() })
-            } else {
-                if case .failed(let message) = engine.state {
-                    Text(message)
-                        .font(theme.font(.footnote))
-                        .foregroundStyle(theme.accent)
+        if let problem = engine.problem {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(problem.text)
+                    .foregroundStyle(theme.textSecondary)
+                Button("Try again") {
+                    Task { await queue.run(in: context) }
                 }
-                DownloadButton(title: engine.downloadText, size: TaskModel.sizeText) {
-                    Task { await engine.install() }
-                }
+                .foregroundStyle(theme.accent)
+                .buttonStyle(.plain)
             }
+            .font(theme.font(.footnote))
+        } else {
+            HStack(spacing: 12) {
+                ProgressView()
+                Text("Looking for tasks…")
+                    .foregroundStyle(theme.textSecondary)
+            }
+            .font(theme.font(.body))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .factoryCard()
     }
 }

@@ -8,6 +8,7 @@ struct SozApp: App {
     @StateObject private var engine: SpeechEngine
     @StateObject private var tasks: TaskEngine
     @StateObject private var queue: WorkQueue
+    @StateObject private var reminders = TaskReminders()
     private let container: ModelContainer
 
     init() {
@@ -33,6 +34,7 @@ struct SozApp: App {
                 .environmentObject(engine)
                 .environmentObject(tasks)
                 .environmentObject(queue)
+                .environmentObject(reminders)
                 .theme(AppContent.theme)
                 .preferredColorScheme(.dark)
                 .onOpenURL { RecordingRequest.shared.handle($0) }
@@ -71,7 +73,6 @@ enum Storage {
 
 struct RootView: View {
     @EnvironmentObject private var engine: SpeechEngine
-    @EnvironmentObject private var tasks: TaskEngine
     @AppStorage("didFinishSetup") private var didFinishSetup = false
     @State private var showStorageProblem = Storage.isTemporary
 
@@ -97,9 +98,6 @@ struct RootView: View {
         .task {
             await engine.prepare()
             await engine.continueDownload()
-        }
-        .task {
-            await tasks.continueDownload()
         }
     }
 }

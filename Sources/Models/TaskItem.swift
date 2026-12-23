@@ -15,9 +15,12 @@ final class TaskItem {
     var isEdited: Bool
     var createdAt: Date
     var position: Int
-    /// As the model wrote it, so that a renamed task is not found a second time.
+    /// As it was found, so that a renamed task is not found a second time.
     /// The default value opens databases of earlier versions.
     var foundTitle: String = ""
+    /// Ties the task to its reminder, alarm and calendar event. Tasks of earlier versions get it from `TaskSync`.
+    var uid: String = ""
+    var isAlarm: Bool = false
     var recording: Recording?
 
     init(draft: TaskDraft, position: Int, recording: Recording) {
@@ -31,12 +34,18 @@ final class TaskItem {
         self.createdAt = recording.createdAt
         self.position = position
         self.foundTitle = draft.title
+        self.uid = UUID().uuidString
+        self.isAlarm = draft.isAlarm
         self.recording = recording
     }
 
     var list: TaskList {
         get { TaskList(rawValue: listRaw) ?? .other }
         set { listRaw = newValue.rawValue }
+    }
+
+    var plan: TaskPlan {
+        TaskPlan(id: uid, title: title, when: when, due: due, dueHasTime: dueHasTime, isAlarm: isAlarm, isDone: isDone)
     }
 
     var isOverdue: Bool {

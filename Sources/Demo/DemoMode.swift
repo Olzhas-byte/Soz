@@ -128,7 +128,7 @@ struct DemoRootView: View {
         case "tasks":
             RecordingsListView()
                 .onAppear {
-                    tasks.showInstalledForDemo()
+                    tasks.showEnabledForDemo()
                     UserDefaults.standard.set("tasks", forKey: "homeSection")
                 }
         case "detail":
@@ -137,7 +137,7 @@ struct DemoRootView: View {
                     RecordingDetailView(recording: recordings[2])
                 }
             }
-            .onAppear { tasks.showInstalledForDemo() }
+            .onAppear { tasks.showEnabledForDemo() }
         case "recorder":
             RecorderView(recorder: recorder, onStop: {}, onCancel: {})
                 .onAppear { recorder.showDemo() }

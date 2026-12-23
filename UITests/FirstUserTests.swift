@@ -35,15 +35,19 @@ final class FirstUserTests: XCTestCase {
         tap("Задачи")
         sleep(1)
         shot("tasks-tab")
-        tapFirst(beginning: "Скачать")
-        sleep(2)
-        shot("tasks-downloading")
-        let loading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Загрузка'")).firstMatch
-        for _ in 0..<60 where loading.exists { sleep(5) }
-        sleep(10)
-        shot("tasks-after-download")
+        tap("Разрешить и включить")
         waitForTask()
         shot("tasks-tab-filled")
+        tap("Напоминать о задачах")
+        allowNotifications()
+        shot("reminders-on")
+        openSettings()
+        tap("Задачи")
+        sleep(1)
+        shot("task-settings")
+        back()
+        tap("Готово")
+        sleep(1)
         tap("Записи")
         openFirstRecording()
         shot("detail-tasks")
@@ -408,6 +412,15 @@ final class FirstUserTests: XCTestCase {
         alert.buttons.element(boundBy: allow ? alert.buttons.count - 1 : 0).tap()
     }
 
+    private func allowNotifications() {
+        let alert = system.alerts.firstMatch
+        guard alert.waitForExistence(timeout: 10) else { return note("NO NOTIFICATION QUESTION") }
+        shot("notification-question", of: XCUIScreen.main)
+        taps += 1
+        alert.buttons.element(boundBy: alert.buttons.count - 1).tap()
+        sleep(2)
+    }
+
     private func waitForModel() {
         let began = Date()
         let failure = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Не удалось скачать'")).firstMatch
@@ -425,13 +438,10 @@ final class FirstUserTests: XCTestCase {
         note("TEXT in \(Int(Date().timeIntervalSince(began)))s")
     }
 
-    /// The build machine has no GPU for the simulator: times here are much longer than on a phone.
     private func waitForTask() {
         let began = Date()
         let task = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'Подготовить смету'")).firstMatch
-        // waitForExistence noticed the tasks only at its very end, minutes after they were on the screen.
-        while !task.exists, Date().timeIntervalSince(began) < 600 { sleep(2) }
-        XCTAssertTrue(task.exists, "no tasks")
+        XCTAssertTrue(task.waitForExistence(timeout: 60), "no tasks")
         note("TASKS in \(Int(Date().timeIntervalSince(began)))s")
     }
 
