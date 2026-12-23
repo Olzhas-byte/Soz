@@ -64,6 +64,8 @@ struct RecordingDetailView: View {
             Button("Delete", role: .destructive) {
                 delete()
             }
+        } message: {
+            if !recording.tasks.isEmpty { Text("Tasks found in it will stay.") }
         }
         .sheet(item: $editing) { task in
             TaskEditView(task: task)
@@ -112,38 +114,50 @@ struct RecordingDetailView: View {
 
     @ViewBuilder
     private var transcriptBlock: some View {
+        statusBlock
+        // The old text stays while a new one is being made.
+        if !recording.transcript.isEmpty {
+            Text(recording.transcript)
+                .font(theme.font(.body))
+                .foregroundStyle(recording.status == .done ? theme.textPrimary : theme.textSecondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                UIPasteboard.general.string = recording.transcript
+                didCopy = true
+                Analytics.shared.track("transcript_copied")
+            } label: {
+                Label(didCopy ? String(localized: "Copied") : String(localized: "Copy text"), systemImage: didCopy ? "checkmark" : "doc.on.doc")
+            }
+            .buttonStyle(.factorySecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var statusBlock: some View {
         switch recording.status {
         case .done:
             if recording.transcript.isEmpty {
                 Text("No speech found")
                     .font(theme.font(.body))
                     .foregroundStyle(theme.textSecondary)
-            } else {
-                Text(recording.transcript)
-                    .font(theme.font(.body))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button {
-                    UIPasteboard.general.string = recording.transcript
-                    didCopy = true
-                    Analytics.shared.track("transcript_copied")
-                } label: {
-                    Label(didCopy ? String(localized: "Copied") : String(localized: "Copy text"), systemImage: didCopy ? "checkmark" : "doc.on.doc")
-                }
-                .buttonStyle(.factorySecondary)
             }
         case .transcribing:
             HStack(spacing: 12) {
                 ProgressView()
-                Text("Transcribing…")
+                Text(engine.transcribingText)
                     .foregroundStyle(theme.textSecondary)
             }
             .font(theme.font(.body))
         case .waiting:
-            Text(engine.isReady ? String(localized: "In the queue") : String(localized: "The text will appear when the speech model is downloaded."))
-                .font(theme.font(.body))
-                .foregroundStyle(theme.textSecondary)
+            if SpeechModelCard.isNeeded(engine) {
+                SpeechModelCard()
+            } else {
+                Text(engine.isReady ? String(localized: "In the queue") : String(localized: "Starting the speech model…"))
+                    .font(theme.font(.body))
+                    .foregroundStyle(theme.textSecondary)
+            }
         case .failed:
             Text("Could not transcribe")
                 .font(theme.font(.body))

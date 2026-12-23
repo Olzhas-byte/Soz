@@ -30,6 +30,12 @@ struct TaskSettingsView: View {
                         confirmRemoval = true
                     }
                     .buttonStyle(.factorySecondary)
+                    .disabled(engine.isWorking)
+                    if engine.isWorking {
+                        Text("Looking for tasks…")
+                            .font(theme.font(.footnote))
+                            .foregroundStyle(theme.textSecondary)
+                    }
                 } else {
                     TaskModelCard()
                 }

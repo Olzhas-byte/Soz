@@ -36,9 +36,9 @@ jobs:
           echo "== the real recorder"
           system_profiler SPAudioDataType | head -30
           for kind in m4a aac; do
-            timeout 20 ./check record live.$kind || true
+            perl -e 'alarm 20; exec @ARGV' ./check record live.$kind || true
             ./check read live.$kind
-            timeout 20 ./check record stopped.$kind stop || true
+            perl -e 'alarm 20; exec @ARGV' ./check record stopped.$kind stop || true
             ./check read stopped.$kind
           done
           exit 0

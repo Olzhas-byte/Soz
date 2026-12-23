@@ -63,11 +63,10 @@ final class AudioPlayer: ObservableObject {
         if player.isPlaying {
             currentTime = player.currentTime
         } else {
-            // Reached the end.
             isPlaying = false
-            currentTime = 0
-            player.currentTime = 0
             timer?.invalidate()
+            // At the end the player goes back to zero by itself; after a call it stays where it stopped.
+            currentTime = player.currentTime
         }
     }
 }

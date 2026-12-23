@@ -22,12 +22,16 @@ final class SpeechEngine: ObservableObject {
     @Published private(set) var isReady = false
     @Published private(set) var languages: Set<SpeechLanguage>
     @Published private(set) var installedModel: SpeechModel?
+    /// How much of the recording in work is done, 0...1. Only long ones take several steps.
+    @Published private(set) var progress: Double = 0
 
     private var runner: Runner?
     private var isTranscribing = false
     private var isInstalling = false
     /// The model is out of memory for a while to make room for the task model.
     private var isParked = false
+    /// Text of long recordings that iOS interrupted, to go on from the same place.
+    private var parts: [PersistentIdentifier: Part] = [:]
     private let supportedModels: Set<String>
     private let defaults = UserDefaults.standard
     private let log = FactoryCore.Log(category: "speech")
@@ -37,6 +41,8 @@ final class SpeechEngine: ObservableObject {
     /// Set while a model is loading. Still set at the next launch means iOS closed the app mid-load.
     private static let loadingModelKey = "loadingSpeechModel"
     private static let interruptedLoadsKey = "interruptedModelLoads"
+    /// Set from the tap on "Download" until the model works. Still set at launch means that iOS or the person closed the app.
+    private static let unfinishedInstallKey = "unfinishedSpeechInstall"
 
     init() {
         supportedModels = Set(WhisperKit.recommendedModels().supported)
@@ -70,6 +76,11 @@ final class SpeechEngine: ObservableObject {
         }
     }
 
+    /// "Transcribing… 40%": the share only for long recordings, short ones take one step.
+    var transcribingText: String {
+        String(localized: "Transcribing…") + (progress > 0 && progress < 1 ? " \(Int(progress * 100))%" : "")
+    }
+
     var isBusy: Bool {
         switch state {
         case .downloading, .loading: return true
@@ -82,12 +93,25 @@ final class SpeechEngine: ObservableObject {
         SpeechModel.best(for: languages, supported: supportedModels)
     }
 
+    /// Nothing to download, only to start.
+    var isRequiredModelDownloaded: Bool {
+        let model = requiredModel
+        return model == installedModel
+            || (model.isGiga && ModelDownloader.isComplete(Self.location(of: model), bytes: SpeechModel.gigaBytes))
+    }
+
+    var languageNames: String {
+        SpeechLanguage.allCases.filter(languages.contains).map(\.title).joined(separator: ", ")
+    }
+
     var languagesSummary: String {
-        let names = SpeechLanguage.allCases.filter(languages.contains).map(\.title).joined(separator: ", ")
         if let installedModel {
-            return names + " · " + installedModel.sizeText
+            if !languages.isEmpty, installedModel != requiredModel {
+                return languageNames + " · " + String(localized: "another model is needed:") + " " + requiredModel.sizeText
+            }
+            return languageNames + " · " + installedModel.sizeText
         }
-        return names + " · " + String(localized: "model is not downloaded")
+        return languageNames + " · " + String(localized: "model is not downloaded")
     }
 
     func toggle(_ language: SpeechLanguage) {
@@ -127,6 +151,7 @@ final class SpeechEngine: ObservableObject {
             try await load(model, at: location)
             if let interrupted, interrupted != model.rawValue {
                 // Switching to another model was cut short; the previous one still works.
+                defaults.removeObject(forKey: Self.unfinishedInstallKey)
                 state = .failed(interruptedMessage)
             }
         } catch {
@@ -142,6 +167,8 @@ final class SpeechEngine: ObservableObject {
         defer { isInstalling = false }
         let model = requiredModel
         state = .downloading(0)
+        defaults.set(true, forKey: Self.unfinishedInstallKey)
+        defer { defaults.removeObject(forKey: Self.unfinishedInstallKey) }
         do {
             // Free the space of models left behind by an interrupted switch.
             Self.removeModels(except: [model, installedModel].compactMap { $0 })
@@ -154,21 +181,93 @@ final class SpeechEngine: ObservableObject {
             }
             runner = nil
             isReady = false
-            try await load(model, at: location)
+            do {
+                try await load(model, at: location)
+            } catch {
+                throw LoadFailure()
+            }
             installedModel = model
             defaults.set(model.rawValue, forKey: Self.installedModelKey)
             Self.removeModels(except: [model])
             Analytics.shared.track("model_installed", properties: ["model": model.rawValue])
         } catch {
             log.error("install failed: \(error.localizedDescription)")
-            state = .failed(String(localized: "Could not download the model. Check the internet connection and try again."))
+            let isCancelled = error is CancellationError
+            // Back to the previous model, if there was one.
+            state = .idle
             await prepare()
+            if !isCancelled {
+                state = .failed(error is LoadFailure
+                    ? String(localized: "The model did not start: this iPhone may be short of memory. Close other apps and try again.")
+                    : ModelDownloader.message(for: error))
+            }
         }
+    }
+
+    private struct LoadFailure: Error {}
+
+    /// Frees the space of the model. Recordings and their text stay.
+    func remove() {
+        guard !isBusy, !isTranscribing, !isInstalling, !isParked else { return }
+        runner = nil
+        isReady = false
+        installedModel = nil
+        defaults.removeObject(forKey: Self.installedModelKey)
+        state = .idle
+        Self.removeModels(except: [])
+    }
+
+    /// Whisper files come through WhisperKit, which can neither stop nor go on without the app.
+    var canCancelDownload: Bool {
+        if case .downloading = state { return requiredModel.isGiga }
+        return false
+    }
+
+    func cancelDownload() {
+        ModelDownloader.speech.cancel()
+    }
+
+    /// Picks up a download that went on, or stopped, while the app was closed.
+    func continueDownload() async {
+        guard defaults.bool(forKey: Self.unfinishedInstallKey) else { return }
+        if installedModel == nil, defaults.string(forKey: Self.loadingModelKey) != nil {
+            // Closed while a downloaded model was starting. If that was a crash, starting again by itself would be a loop.
+            defaults.removeObject(forKey: Self.loadingModelKey)
+            defaults.removeObject(forKey: Self.unfinishedInstallKey)
+            state = .failed(String(localized: "The model did not start last time: this iPhone may be short of memory. Close other apps and try again."))
+            return
+        }
+        await install()
+    }
+
+    /// Recordings that were in work when the app was closed wait for their turn again.
+    func recoverInterrupted(in context: ModelContext) {
+        guard !isTranscribing else { return }
+        let stuck = fetchAll(in: context).filter { $0.status == .transcribing }
+        guard !stuck.isEmpty else { return }
+        var crashes = defaults.dictionary(forKey: Self.crashesKey) as? [String: Int] ?? [:]
+        for recording in stuck {
+            // The same recording again and again: it may be what closes the app, and the others wait behind it.
+            let count = (crashes[recording.fileName] ?? 0) + 1
+            crashes[recording.fileName] = count < 3 ? count : nil
+            recording.status = count < 3 ? .waiting : .failed
+        }
+        defaults.set(crashes, forKey: Self.crashesKey)
+        try? context.save()
+    }
+
+    /// How many times in a row the app was closed in the middle of each recording.
+    private static let crashesKey = "interruptedTranscriptions"
+
+    /// While a new model is being downloaded the installed one goes on working.
+    private var canUseModel: Bool {
+        if case .downloading = state { return true }
+        return !isBusy || runner != nil
     }
 
     /// Something waits and can be transcribed now.
     func hasWork(in context: ModelContext) -> Bool {
-        isReady && (!isBusy || runner != nil) && fetchAll(in: context).contains { $0.status == .waiting }
+        isReady && canUseModel && fetchAll(in: context).contains { $0.status == .waiting }
     }
 
     /// Frees the memory of the model. It loads again when the next recording needs it.
@@ -192,49 +291,68 @@ final class SpeechEngine: ObservableObject {
     /// False when iOS stopped the work because the app is in the background.
     @discardableResult
     func transcribePending(in context: ModelContext, onDone: (Recording) -> Void = { _ in }) async -> Bool {
-        guard isReady, !isTranscribing, !isParked, !isBusy || runner != nil else { return true }
+        guard isReady, !isTranscribing, !isParked, canUseModel else { return true }
         isTranscribing = true
         defer { isTranscribing = false }
 
         if runner == nil, let model = installedModel, hasWork(in: context) {
             do {
-                try await load(model, at: Self.location(of: model))
+                if isInstalling {
+                    // Quietly: the screen shows the progress of the download.
+                    runner = try await Self.makeRunner(model, at: Self.location(of: model))
+                } else {
+                    try await load(model, at: Self.location(of: model))
+                }
             } catch {
                 log.error("reload failed: \(error.localizedDescription)")
-                isReady = false
-                state = .failed(String(localized: "Could not load the model. Try downloading it again."))
+                if !isInstalling {
+                    isReady = false
+                    state = .failed(String(localized: "Could not load the model. Try downloading it again."))
+                }
             }
         }
         guard let runner else { return true }
 
         let language = languages.count == 1 ? languages.first?.rawValue : nil
 
-        // Anything left "transcribing" was interrupted by the app closing.
-        for recording in fetchAll(in: context) where recording.status == .transcribing {
-            recording.status = .waiting
-        }
-
         while !isInstalling || state != .loading, let next = fetchAll(in: context).first(where: { $0.status == .waiting }) {
             next.status = .transcribing
+            progress = 0
+            // A long one takes minutes, and iOS stops the work when the screen goes dark.
+            if next.duration > 300 { UIApplication.shared.isIdleTimerDisabled = true }
+            defer { if !isInstalling { UIApplication.shared.isIdleTimerDisabled = false } }
             try? context.save()
             let url = next.fileURL
+            let id = next.persistentModelID
 
             do {
-                let text = try await Self.transcribe(runner, url: url, language: language)
+                let text = try await Self.transcribe(runner, url: url, language: language, after: parts[id] ?? Part()) { [weak self] part in
+                    guard let self, !next.isDeleted, next.modelContext != nil else { return false }
+                    self.parts[id] = part
+                    self.progress = part.fraction
+                    return true
+                }
+                parts[id] = nil
                 guard !next.isDeleted, next.modelContext != nil else { continue }
-                next.transcript = text
+                // A second try that hears nothing must not wipe the text of the first.
+                if !text.isEmpty { next.transcript = text }
                 next.status = .done
+                defaults.removeObject(forKey: Self.crashesKey)
                 onDone(next)
                 Analytics.shared.track("transcription_finished")
             } catch {
                 log.error("transcription failed: \(error.localizedDescription)")
-                guard !next.isDeleted, next.modelContext != nil else { continue }
+                guard !next.isDeleted, next.modelContext != nil else {
+                    parts[id] = nil
+                    continue
+                }
                 // iOS takes the graphics chip away from apps in the background; try again on return.
                 if UIApplication.shared.applicationState != .active {
                     next.status = .waiting
                     try? context.save()
                     return false
                 }
+                parts[id] = nil
                 next.status = .failed
             }
             try? context.save()
@@ -256,12 +374,15 @@ final class SpeechEngine: ObservableObject {
     private func download(_ model: SpeechModel) async throws -> URL {
         if model.isGiga {
             let destination = Self.location(of: model)
-            let downloader = ModelDownloader(destination: destination, expectedBytes: SpeechModel.gigaBytes) { [weak self] fraction in
+            try await ModelDownloader.speech.download(
+                from: SpeechModel.gigaURL,
+                to: destination,
+                expectedBytes: SpeechModel.gigaBytes
+            ) { [weak self] fraction in
                 Task { @MainActor in
                     self?.updateDownload(fraction)
                 }
             }
-            try await downloader.download(from: SpeechModel.gigaURL)
             state = .loading
             let checksum = try await Self.checksum(of: destination)
             guard checksum == SpeechModel.gigaSHA256 else {
@@ -270,16 +391,35 @@ final class SpeechEngine: ObservableObject {
             }
             return destination
         }
-        return try await WhisperKit.download(
-            variant: model.rawValue,
-            downloadBase: Self.modelsBase,
-            progressCallback: { [weak self] progress in
-                let fraction = progress.fractionCompleted
-                Task { @MainActor in
-                    self?.updateDownload(fraction)
-                }
+        return try await downloadWhisper(model)
+    }
+
+    /// WhisperKit downloads only while Soz is open, so the screen stays on. Finished files are kept
+    /// between attempts, and a lost connection gets several of them.
+    private func downloadWhisper(_ model: SpeechModel) async throws -> URL {
+        try ModelDownloader.checkSpace(for: Int64(model.megabytes) * 1_000_000)
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { UIApplication.shared.isIdleTimerDisabled = false }
+        var attempt = 1
+        while true {
+            do {
+                return try await WhisperKit.download(
+                    variant: model.rawValue,
+                    downloadBase: Self.modelsBase,
+                    progressCallback: { [weak self] progress in
+                        let fraction = progress.fractionCompleted
+                        Task { @MainActor in
+                            self?.updateDownload(fraction)
+                        }
+                    }
+                )
+            } catch {
+                guard attempt < 6 else { throw error }
+                log.error("whisper download attempt \(attempt): \(error.localizedDescription)")
+                attempt += 1
+                try await Task.sleep(for: .seconds(10))
             }
-        )
+        }
     }
 
     private func load(_ model: SpeechModel, at location: URL) async throws {
@@ -287,11 +427,7 @@ final class SpeechEngine: ObservableObject {
         defaults.set(model.rawValue, forKey: Self.loadingModelKey)
         defer { defaults.removeObject(forKey: Self.loadingModelKey) }
         do {
-            if model.isGiga {
-                runner = try await Self.makeGiga(path: location.path)
-            } else {
-                runner = try await Self.makeWhisper(folderPath: location.path, base: Self.modelsBase)
-            }
+            runner = try await Self.makeRunner(model, at: location)
             isReady = true
             state = .idle
             defaults.set(0, forKey: Self.interruptedLoadsKey)
@@ -314,6 +450,13 @@ final class SpeechEngine: ObservableObject {
         init(_ engine: Engine) {
             self.engine = engine
         }
+    }
+
+    private static func makeRunner(_ model: SpeechModel, at location: URL) async throws -> Runner {
+        if model.isGiga {
+            return try await makeGiga(path: location.path)
+        }
+        return try await makeWhisper(folderPath: location.path, base: modelsBase)
     }
 
     private nonisolated static func makeWhisper(folderPath: String, base: URL) async throws -> Runner {
@@ -342,7 +485,35 @@ final class SpeechEngine: ObservableObject {
         try ModelDownloader.sha256(of: url)
     }
 
-    private nonisolated static func transcribe(_ runner: Runner, url: URL, language: String?) async throws -> String {
+    /// What is already transcribed of one recording.
+    struct Part: Sendable {
+        var texts: [String] = []
+        /// In samples at 16 kHz.
+        var position = 0
+        var fraction: Double = 0
+    }
+
+    /// Goes through the recording in pieces of about five minutes. `onPart` answers whether to go on.
+    private nonisolated static func transcribe(
+        _ runner: Runner,
+        url: URL,
+        language: String?,
+        after start: Part = Part(),
+        onPart: @MainActor (Part) -> Bool = { _ in true }
+    ) async throws -> String {
+        let pieces = try AudioPieces(url: url, from: start.position)
+        var part = start
+        while let samples = try pieces.next() {
+            let text = try await transcribe(runner, samples: samples, language: language)
+            if !text.isEmpty { part.texts.append(text) }
+            part.position = pieces.position
+            part.fraction = min(1, Double(pieces.position) / Double(max(pieces.total, 1)))
+            guard await onPart(part) else { throw CancellationError() }
+        }
+        return part.texts.joined(separator: " ")
+    }
+
+    private nonisolated static func transcribe(_ runner: Runner, samples: [Float], language: String?) async throws -> String {
         switch runner.engine {
         case .whisper(let kit):
             let options = DecodingOptions(
@@ -351,13 +522,12 @@ final class SpeechEngine: ObservableObject {
                 skipSpecialTokens: true,
                 chunkingStrategy: .vad
             )
-            let results = try await kit.transcribe(audioPath: url.path, decodeOptions: options)
+            let results: [TranscriptionResult] = try await kit.transcribe(audioArray: samples, decodeOptions: options)
             return results
                 .map(\.text)
                 .joined(separator: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         case .giga(let model):
-            let samples = try AudioDecoder.samples(from: url)
             let session = try model.session()
             let transcript = try await session.run(samples, options: RunOptions(language: language))
             return transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -368,8 +538,11 @@ final class SpeechEngine: ObservableObject {
     /// Downloads GigaAM, transcribes one file and reports speed and memory. For the CI self-test.
     static func selfTest(audio: URL, language: String?) async throws -> String {
         let destination = location(of: .giga)
-        let downloader = ModelDownloader(destination: destination, expectedBytes: SpeechModel.gigaBytes) { _ in }
-        try await downloader.download(from: SpeechModel.gigaURL)
+        try await ModelDownloader.speech.download(
+            from: SpeechModel.gigaURL,
+            to: destination,
+            expectedBytes: SpeechModel.gigaBytes
+        ) { _ in }
         guard try await checksum(of: destination) == SpeechModel.gigaSHA256 else {
             throw ModelDownloader.Failure.corrupted
         }

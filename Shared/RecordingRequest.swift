@@ -8,6 +8,8 @@ final class RecordingRequest: ObservableObject {
     static let url = URL(string: "soz://record")!
 
     @Published var isPending = false
+    /// A sheet that closes by itself on a request; the recorder has to wait for that.
+    var isSheetOpen = false
 
     private init() {}
 

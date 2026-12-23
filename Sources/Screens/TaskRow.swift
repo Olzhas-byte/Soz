@@ -72,6 +72,8 @@ struct TaskEditView: View {
     @Environment(\.theme) private var theme
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var engine: TaskEngine
+    @ObservedObject private var request = RecordingRequest.shared
 
     let task: TaskItem
 
@@ -102,8 +104,11 @@ struct TaskEditView: View {
                         }
                     }
                 } footer: {
-                    if !task.when.isEmpty {
-                        Text(String(localized: "You said:") + " " + task.when)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !task.when.isEmpty {
+                            Text(String(localized: "You said:") + " " + task.when)
+                        }
+                        Text("Soz shows the date but does not send reminders yet.")
                     }
                 }
                 Section {
@@ -129,7 +134,18 @@ struct TaskEditView: View {
                 }
             }
         }
+        // The widget or the Action button asks for the recorder: keep the changes and make room.
+        .onChange(of: request.isPending) { _, isPending in
+            guard isPending else { return }
+            if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { dismiss() } else { save() }
+        }
+        .onDisappear {
+            request.isSheetOpen = false
+            engine.openTask = nil
+        }
         .onAppear {
+            request.isSheetOpen = true
+            engine.openTask = task.persistentModelID
             title = task.title
             list = task.list
             hasDay = task.due != nil

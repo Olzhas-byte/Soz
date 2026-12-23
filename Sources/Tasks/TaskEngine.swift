@@ -20,7 +20,11 @@ final class TaskEngine: ObservableObject {
         didSet { UserDefaults.standard.set(isAutomatic, forKey: Self.automaticKey) }
     }
 
-    private(set) var isWorking = false
+    @Published private(set) var isWorking = false
+    /// The task on the edit screen: a new search must not delete it under the person's hands.
+    var openTask: PersistentIdentifier?
+    /// What was found in long notes before the search was interrupted.
+    private var parts: [PersistentIdentifier: Part] = [:]
     private let log = FactoryCore.Log(category: "tasks")
     private static let automaticKey = "findTasksAutomatically"
     private static let installedKey = "installedTaskModel"
@@ -53,8 +57,19 @@ final class TaskEngine: ObservableObject {
             Analytics.shared.track("task_model_installed")
         } catch {
             log.error("task model download failed: \(error.localizedDescription)")
-            state = .failed(String(localized: "Could not download the model. Check the internet connection and try again."))
+            state = error is CancellationError ? .idle : .failed(ModelDownloader.message(for: error))
         }
+    }
+
+    func cancelDownload() {
+        ModelDownloader.tasks.cancel()
+    }
+
+    /// Picks up a download that went on, or stopped, while the app was closed.
+    func continueDownload() async {
+        guard ModelDownloader.tasks.isUnfinished
+            || (!isInstalled && ModelDownloader.isComplete(TaskModel.location, bytes: TaskModel.bytes)) else { return }
+        await install()
     }
 
     func remove() {
@@ -69,6 +84,17 @@ final class TaskEngine: ObservableObject {
         isInstalled && !Self.recordings(.waiting, in: context).isEmpty
     }
 
+    /// Left "working" means iOS closed the app in the middle. Not retried by itself: it could close again.
+    func recoverInterrupted(in context: ModelContext) {
+        guard !isWorking else { return }
+        let stuck = Self.recordings(.working, in: context)
+        guard !stuck.isEmpty else { return }
+        for recording in stuck {
+            recording.taskStatus = .failed
+        }
+        try? context.save()
+    }
+
     /// Finds tasks in the waiting recordings. Stops early when `shouldPause` says something more urgent came up.
     /// False when iOS stopped the work because the app is in the background.
     func findPending(in context: ModelContext, shouldPause: () -> Bool) async -> Bool {
@@ -76,21 +102,13 @@ final class TaskEngine: ObservableObject {
         isWorking = true
         defer { isWorking = false }
 
-        // Left "working" means iOS closed the app in the middle. Not retried by itself: it could close again.
-        for recording in Self.recordings(.working, in: context) {
-            recording.taskStatus = .failed
-        }
-        guard hasWork(in: context) else {
-            try? context.save()
-            return true
-        }
-
         var runner: LlamaRunner?
         while !shouldPause(), let recording = Self.recordings(.waiting, in: context).first {
             recording.taskStatus = .working
             try? context.save()
             let note = recording.transcript
             let date = recording.createdAt
+            let id = recording.persistentModelID
             do {
                 let loaded: LlamaRunner
                 if let runner {
@@ -99,20 +117,39 @@ final class TaskEngine: ObservableObject {
                     loaded = try await Self.load()
                     runner = loaded
                 }
-                let drafts = try await Self.find(in: note, spokenAt: date, with: loaded)
+                let start = parts[id].flatMap { $0.note == note ? $0 : nil } ?? Part(note: note)
+                let drafts = try await Self.find(in: note, spokenAt: date, with: loaded, after: start) { part in
+                    guard !recording.isDeleted, recording.modelContext != nil else { return false }
+                    self.parts[id] = part
+                    return !shouldPause()
+                }
+                parts[id] = nil
                 guard !recording.isDeleted, recording.modelContext != nil else { continue }
-                Self.replaceTasks(of: recording, with: drafts, in: context)
+                replaceTasks(of: recording, with: drafts, in: context)
                 recording.taskStatus = .done
                 Analytics.shared.track("tasks_found")
+            } catch is Interrupted {
+                guard !recording.isDeleted, recording.modelContext != nil else {
+                    parts[id] = nil
+                    continue
+                }
+                // Something new was said. It goes first, then this one goes on from the same place.
+                recording.taskStatus = .waiting
+                try? context.save()
+                break
             } catch {
                 log.error("finding tasks failed: \(error.localizedDescription)")
-                guard !recording.isDeleted, recording.modelContext != nil else { continue }
+                guard !recording.isDeleted, recording.modelContext != nil else {
+                    parts[id] = nil
+                    continue
+                }
                 // iOS takes the graphics chip away from apps in the background; try again on return.
                 if UIApplication.shared.applicationState != .active {
                     recording.taskStatus = .waiting
                     try? context.save()
                     return false
                 }
+                parts[id] = nil
                 recording.taskStatus = .failed
             }
             try? context.save()
@@ -121,12 +158,15 @@ final class TaskEngine: ObservableObject {
     }
 
     /// Done and hand-edited tasks stay; the rest give way to the new ones.
-    private static func replaceTasks(of recording: Recording, with drafts: [TaskDraft], in context: ModelContext) {
-        let kept = recording.tasks.filter { $0.isDone || $0.isEdited }
-        for task in recording.tasks where !task.isDone && !task.isEdited {
+    private func replaceTasks(of recording: Recording, with drafts: [TaskDraft], in context: ModelContext) {
+        func isKept(_ task: TaskItem) -> Bool {
+            task.isDone || task.isEdited || task.persistentModelID == openTask
+        }
+        let old = recording.tasks
+        let keptTitles = Set(old.filter(isKept).flatMap { [$0.title.lowercased(), $0.foundTitle.lowercased()] })
+        for task in old where !isKept(task) {
             context.delete(task)
         }
-        let keptTitles = Set(kept.map { $0.title.lowercased() })
         for (position, draft) in drafts.enumerated() where !keptTitles.contains(draft.title.lowercased()) {
             context.insert(TaskItem(draft: draft, position: position, recording: recording))
         }
@@ -157,15 +197,42 @@ final class TaskEngine: ObservableObject {
         try LlamaRunner(path: TaskModel.location.path)
     }
 
-    nonisolated static func find(in note: String, spokenAt date: Date, with runner: LlamaRunner) async throws -> [TaskDraft] {
+    /// What is already found in one note.
+    struct Part: Sendable {
+        let note: String
         var drafts: [TaskDraft] = []
-        for part in TaskRules.parts(of: note) {
-            let answer = try runner.complete(TaskPrompt.text(for: part), grammar: TaskPrompt.grammar)
-            for draft in try TaskRules.drafts(from: answer, note: part, now: date)
-            where !drafts.contains(where: { $0.title.lowercased() == draft.title.lowercased() }) {
-                drafts.append(draft)
+        /// How many pieces of the note are read.
+        var count = 0
+    }
+
+    private struct Interrupted: Error {}
+
+    /// Reads the note piece by piece. `onPart` answers whether to go on.
+    nonisolated static func find(
+        in note: String,
+        spokenAt date: Date,
+        with runner: LlamaRunner,
+        after start: Part? = nil,
+        onPart: @MainActor (Part) -> Bool = { _ in true }
+    ) async throws -> [TaskDraft] {
+        var found = start ?? Part(note: note)
+        let pieces = TaskRules.parts(of: note)
+        var unreadable: Error?
+        for piece in pieces.dropFirst(found.count) {
+            let answer = try runner.complete(TaskPrompt.text(for: piece), grammar: TaskPrompt.grammar)
+            do {
+                for draft in try TaskRules.drafts(from: answer, note: piece, now: date)
+                where !found.drafts.contains(where: { $0.title.lowercased() == draft.title.lowercased() }) {
+                    found.drafts.append(draft)
+                }
+            } catch {
+                // One bad answer must not cost the tasks from the rest of the note.
+                unreadable = error
             }
+            found.count += 1
+            if found.count < pieces.count, await !onPart(found) { throw Interrupted() }
         }
-        return drafts
+        if found.drafts.isEmpty, let unreadable { throw unreadable }
+        return found.drafts
     }
 }

@@ -11,6 +11,8 @@ struct LanguageSetupView: View {
     let isFirstRun: Bool
     let onDone: () -> Void
 
+    @State private var confirmRemoval = false
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: theme.spacing) {
@@ -46,17 +48,29 @@ struct LanguageSetupView: View {
                 statusBlock
 
                 if isFirstRun, !engine.isReady {
-                    Button("Skip for now") {
+                    Button {
                         onDone()
+                    } label: {
+                        Text(engine.isBusy ? "Continue, the download will go on" : "Skip for now")
+                            .font(theme.font(.footnote))
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .font(theme.font(.footnote))
-                    .foregroundStyle(theme.textSecondary)
-                    .frame(maxWidth: .infinity)
+                    Text(String(localized: "Finding tasks in recordings needs one more model. You can download it later:") + " " + TaskModel.sizeText)
+                        .font(theme.font(.footnote))
+                        .foregroundStyle(theme.textSecondary)
                 }
             }
             .padding(24)
         }
         .factoryScreen()
+        .confirmationDialog("Delete the model? Recordings and text will stay, but new recordings will have no text.", isPresented: $confirmRemoval, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { engine.remove() }
+        }
+        // Also when the download was picked up after the app had been closed.
+        .onChange(of: engine.isReady) { _, isReady in
+            if isReady, isFirstRun { onDone() }
+        }
         .navigationTitle(isFirstRun ? "" : String(localized: "Languages"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -67,12 +81,11 @@ struct LanguageSetupView: View {
 
         switch engine.state {
         case .downloading(let progress):
-            VStack(alignment: .leading, spacing: 8) {
-                ProgressView(value: progress)
-                Text(String(localized: "Downloading…") + " \(Int(progress * 100))%")
-                    .font(theme.font(.footnote))
-                    .foregroundStyle(theme.textSecondary)
-            }
+            DownloadStatusView(
+                fraction: progress,
+                bytes: Int64(model.megabytes) * 1_000_000,
+                onCancel: engine.canCancelDownload ? { engine.cancelDownload() } : nil
+            )
         case .loading:
             HStack(spacing: 12) {
                 ProgressView()
@@ -92,6 +105,9 @@ struct LanguageSetupView: View {
                 if isFirstRun {
                     Button("Continue") { onDone() }
                         .buttonStyle(.factoryPrimary)
+                } else {
+                    Button("Delete the model") { confirmRemoval = true }
+                        .buttonStyle(.factorySecondary)
                 }
             } else {
                 Text(String(localized: "Will download:") + " " + model.sizeText)
@@ -104,14 +120,12 @@ struct LanguageSetupView: View {
                         .font(theme.font(.footnote))
                         .foregroundStyle(theme.accent)
                 }
-                Button("Download") {
+                Button {
                     Analytics.shared.track("model_download_started", properties: ["model": model.rawValue])
-                    Task {
-                        await engine.install()
-                        if engine.isReady, isFirstRun {
-                            onDone()
-                        }
-                    }
+                    Task { await engine.install() }
+                } label: {
+                    // Names the languages: it is easy to miss that only one of them is marked.
+                    Text(String(localized: "Download for:") + " " + engine.languageNames)
                 }
                 .buttonStyle(.factoryPrimary)
             }

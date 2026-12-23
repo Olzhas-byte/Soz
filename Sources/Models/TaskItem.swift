@@ -15,6 +15,9 @@ final class TaskItem {
     var isEdited: Bool
     var createdAt: Date
     var position: Int
+    /// As the model wrote it, so that a renamed task is not found a second time.
+    /// The default value opens databases of earlier versions.
+    var foundTitle: String = ""
     var recording: Recording?
 
     init(draft: TaskDraft, position: Int, recording: Recording) {
@@ -27,6 +30,7 @@ final class TaskItem {
         self.isEdited = false
         self.createdAt = recording.createdAt
         self.position = position
+        self.foundTitle = draft.title
         self.recording = recording
     }
 

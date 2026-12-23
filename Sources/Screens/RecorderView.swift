@@ -8,6 +8,8 @@ struct RecorderView: View {
     let onStop: () -> Void
     let onCancel: () -> Void
 
+    @State private var confirmCancel = false
+
     var body: some View {
         VStack(spacing: 40) {
             Spacer()
@@ -25,6 +27,19 @@ struct RecorderView: View {
             }
             .frame(height: 100)
             .animation(.linear(duration: 0.1), value: recorder.levels)
+            .opacity(recorder.isInterrupted ? 0.3 : 1)
+
+            if recorder.isInterrupted {
+                VStack(spacing: 12) {
+                    Text("Recording is paused: the microphone is busy or there is no free space. What you said is saved.")
+                        .font(theme.font(.body))
+                        .foregroundStyle(theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                    Button("Go on recording") { recorder.resume() }
+                        .buttonStyle(.factorySecondary)
+                }
+                .padding(.horizontal, 32)
+            }
 
             Spacer()
 
@@ -37,11 +52,25 @@ struct RecorderView: View {
             }
             .accessibilityLabel(Text("Stop"))
 
-            Button("Cancel", action: onCancel)
-                .font(theme.font(.body))
-                .foregroundStyle(theme.textSecondary)
-                .padding(.bottom, 24)
+            Button {
+                // A few seconds are easy to say again, a whole meeting is not.
+                if recorder.elapsed < 10 {
+                    onCancel()
+                } else {
+                    confirmCancel = true
+                }
+            } label: {
+                Text("Cancel")
+                    .font(theme.font(.body))
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(minWidth: 120, minHeight: 44)
+            }
+            .padding(.bottom, 24)
         }
         .factoryScreen()
+        .confirmationDialog("Delete what you have recorded?", isPresented: $confirmCancel, titleVisibility: .visible) {
+            Button("Delete", role: .destructive, action: onCancel)
+            Button("Go on recording", role: .cancel) {}
+        }
     }
 }

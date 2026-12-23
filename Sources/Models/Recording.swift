@@ -20,8 +20,9 @@ final class Recording {
     var taskStatusRaw: String = "none"
     @Relationship(deleteRule: .nullify, inverse: \TaskItem.recording) var tasks: [TaskItem] = []
 
-    init(fileName: String, duration: TimeInterval) {
-        self.createdAt = Date()
+    /// `date` is when the person began to speak: "tomorrow" counts from there.
+    init(fileName: String, duration: TimeInterval, date: Date = Date()) {
+        self.createdAt = date
         self.duration = duration
         self.fileName = fileName
         self.transcript = ""
@@ -50,6 +51,16 @@ final class Recording {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         return folder
+    }
+}
+
+extension String {
+    /// For search: "отчет" finds "отчёт".
+    func matches(_ query: String) -> Bool {
+        func plain(_ text: String) -> String {
+            text.lowercased().replacingOccurrences(of: "ё", with: "е")
+        }
+        return plain(self).contains(plain(query))
     }
 }
 

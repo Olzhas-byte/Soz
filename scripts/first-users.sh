@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs on a macOS runner: one newcomer walks through the app in the simulator and photographs each step.
-# Usage: first-users.sh <testImpatient|testSkeptic|testSmallPhoneSlowNetwork|testBreaker|testLargeText> <output folder>
+# Usage: first-users.sh <testImpatient|testSkeptic|testSmallPhoneSlowNetwork|testBreaker|testLargeText|testLong> <output folder>
 set -euo pipefail
 test="$1"
 mkdir -p "$2"
@@ -26,8 +26,16 @@ xcrun simctl shutdown "$device"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b >/dev/null
 
-say -v Milena -o "$out/voice.aiff" "Завтра в десять утра встреча с Тимуром. Нужно подготовить смету и отправить договор до пятницы."
-afconvert -f m4af -d aac@16000 -c 1 "$out/voice.aiff" "$out/voice.m4a"
+words="Завтра в десять утра встреча с Тимуром. Нужно подготовить смету и отправить договор до пятницы."
+if [ "$test" = testLong ]; then
+  # About seven minutes: numbered sentences show if anything is lost or said twice where the pieces meet.
+  words=""
+  for i in $(seq 1 100); do words="$words Пункт номер $i. Обсудили смету и сроки."; done
+  words="$words Последнее слово дыня."
+fi
+say -v Milena -o "$out/voice.aiff" "$words"
+afinfo "$out/voice.aiff" | grep duration
+afconvert -f adts -d aac@16000 -c 1 "$out/voice.aiff" "$out/voice.aac"
 rm "$out/voice.aiff"
 
 xcodebuild build-for-testing -project Soz.xcodeproj -scheme SozUITests -destination "id=$device" \
@@ -61,10 +69,10 @@ helper=$!
 trap 'kill $helper 2>/dev/null || true; sudo pfctl -q -f /etc/pf.conf || true; sudo dnctl -q flush || true' EXIT
 
 status=0
-TEST_RUNNER_SHOTS="$out" TEST_RUNNER_CONTROL="$control" TEST_RUNNER_VOICE="$out/voice.m4a" \
+TEST_RUNNER_SHOTS="$out" TEST_RUNNER_CONTROL="$control" TEST_RUNNER_VOICE="$out/voice.aac" \
   xcodebuild test-without-building -project Soz.xcodeproj -scheme SozUITests -destination "id=$device" \
   -derivedDataPath "$derived" -test-timeouts-enabled YES -default-test-execution-time-allowance 1500 -only-testing:"SozUITests/FirstUserTests/$test" 2>&1 | grep -E "error:|failed|passed|CONTROL|crash" || status=$?
-rm -f "$out/voice.m4a" "$control"
+rm -f "$out/voice.aac" "$control"
 # Smaller pictures: they are for reading, not for the store.
 for file in "$out"/*.png; do sips -Z 1100 "$file" >/dev/null; done
 cat "$out/log.txt"

@@ -60,8 +60,8 @@ enum SpeechModel: String, CaseIterable {
         }
     }
 
-    /// Where the GigaAM file comes from and what it must be.
-    static let gigaURL = URL(string: "https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/resolve/main/gigaam-multilingual-v2-e2e-rnnt-Q4_K_M.gguf")!
+    /// Where the GigaAM file comes from and what it must be. Pinned to one revision, so it cannot change under the checksum.
+    static let gigaURL = URL(string: "https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/resolve/900498822f139362454a97a487a9e9778ca57b01/gigaam-multilingual-v2-e2e-rnnt-Q4_K_M.gguf")!
     static let gigaBytes: Int64 = 465_101_952
     static let gigaSHA256 = "787de12c943d14c947376447260da75272e92a1ff3eb981203b3985fb82379b6"
 

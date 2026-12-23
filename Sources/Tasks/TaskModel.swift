@@ -26,7 +26,7 @@ enum TaskModel {
     }
 
     static func download(onProgress: @escaping @Sendable (Double) -> Void) async throws {
-        try await ModelDownloader(destination: location, expectedBytes: bytes, onProgress: onProgress).download(from: url)
+        try await ModelDownloader.tasks.download(from: url, to: location, expectedBytes: bytes, onProgress: onProgress)
         guard try ModelDownloader.sha256(of: location) == sha256 else {
             try? FileManager.default.removeItem(at: location)
             throw ModelDownloader.Failure.corrupted

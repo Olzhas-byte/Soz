@@ -7,9 +7,14 @@ struct TasksListView: View {
     @Environment(\.theme) private var theme
     @Environment(\.modelContext) private var context
     @EnvironmentObject private var engine: TaskEngine
+    @EnvironmentObject private var queue: WorkQueue
+    @EnvironmentObject private var speech: SpeechEngine
     @Query(sort: \TaskItem.createdAt, order: .reverse) private var tasks: [TaskItem]
     @Query(filter: #Predicate<Recording> { $0.taskStatusRaw == "waiting" || $0.taskStatusRaw == "working" || $0.statusRaw == "transcribing" })
     private var inProgress: [Recording]
+    @Query(filter: #Predicate<Recording> { $0.taskStatusRaw == "none" && $0.statusRaw == "done" })
+    private var older: [Recording]
+    @Query(sort: \Recording.createdAt, order: .reverse) private var recordings: [Recording]
 
     let search: String
 
@@ -19,7 +24,7 @@ struct TasksListView: View {
     private var filtered: [TaskItem] {
         let query = search.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return tasks }
-        return tasks.filter { $0.title.localizedCaseInsensitiveContains(query) }
+        return tasks.filter { $0.title.matches(query) }
     }
 
     /// Soonest first, tasks without a date after them.
@@ -35,6 +40,39 @@ struct TasksListView: View {
                     return first.createdAt == second.createdAt ? first.position < second.position : first.createdAt > second.createdAt
                 }
             }
+    }
+
+    /// The list with the nearest task comes first.
+    private var lists: [TaskList] {
+        let nearest = Dictionary(uniqueKeysWithValues: TaskList.allCases.map { ($0, open(in: $0).first?.due ?? .distantFuture) })
+        return TaskList.allCases.enumerated()
+            .sorted { first, second in
+                let a = nearest[first.element]!, b = nearest[second.element]!
+                return a == b ? first.offset < second.offset : a < b
+            }
+            .map(\.element)
+    }
+
+    /// Why the newest recording gave no tasks.
+    @ViewBuilder
+    private var lastResult: some View {
+        if engine.isInstalled, search.isEmpty, let last = recordings.first, last.tasks.isEmpty {
+            if last.taskStatus == .done || (last.status == .done && last.transcript.isEmpty) {
+                Text("No tasks in the last recording.")
+                    .font(theme.font(.footnote))
+                    .foregroundStyle(theme.textSecondary)
+            } else if last.taskStatus == .failed {
+                Button {
+                    queue.findTasks(in: last, context: context)
+                } label: {
+                    Text("Could not find tasks in the last recording. Tap to try again.")
+                        .font(theme.font(.footnote))
+                        .foregroundStyle(theme.accent)
+                }
+            } else if last.status == .waiting, speech.installedModel == nil {
+                SpeechModelCard()
+            }
+        }
     }
 
     var body: some View {
@@ -67,7 +105,18 @@ struct TasksListView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
-            ForEach(TaskList.allCases, id: \.self) { list in
+            lastResult
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            if filtered.isEmpty, !search.isEmpty {
+                Text("Nothing found")
+                    .font(theme.font(.body))
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            ForEach(lists, id: \.self) { list in
                 let items = open(in: list)
                 if !items.isEmpty {
                     Section {
@@ -99,6 +148,9 @@ struct TasksListView: View {
                     }
                 }
             }
+            olderButton
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             Color.clear
                 .frame(height: 96)
                 .listRowBackground(Color.clear)
@@ -122,11 +174,24 @@ struct TasksListView: View {
         }
     }
 
+    @ViewBuilder
+    private var olderButton: some View {
+        let count = WorkQueue.unsearched(in: older).count
+        if engine.isInstalled, count > 0 {
+            Button {
+                queue.findTasks(inOlder: older, context: context)
+            } label: {
+                Text(String(localized: "Look in older recordings") + " · \(count)")
+            }
+            .buttonStyle(.factorySecondary)
+        }
+    }
+
     private var empty: some View {
         ScrollView {
             VStack(spacing: 12) {
                 Image(systemName: "checklist")
-                    .font(.system(size: 56))
+                    .font(.system(size: 44))
                     .foregroundStyle(theme.textSecondary)
                 Text("No tasks yet")
                     .font(theme.font(.title3, weight: .semibold))
@@ -134,13 +199,20 @@ struct TasksListView: View {
                     .font(theme.font(.body))
                     .foregroundStyle(theme.textSecondary)
                     .multilineTextAlignment(.center)
-                if !engine.isInstalled {
+                lastResult
+                if speech.installedModel == nil {
+                    // Tasks come from text, so the speech model goes first.
+                    if !(recordings.first?.status == .waiting && engine.isInstalled) { SpeechModelCard() }
+                } else if !engine.isInstalled {
                     TaskModelCard()
                         .padding(.top, 12)
                 }
+                olderButton
+                    .padding(.top, 12)
             }
             .padding(24)
-            .padding(.top, 48)
+            // The record button lies over the bottom of the screen.
+            .padding(.bottom, 96)
         }
     }
 }
@@ -158,10 +230,7 @@ struct TaskModelCard: View {
                 .font(theme.font(.footnote))
                 .foregroundStyle(theme.textSecondary)
             if case .downloading(let progress) = engine.state {
-                ProgressView(value: progress)
-                Text(String(localized: "Downloading…") + " \(Int(progress * 100))%")
-                    .font(theme.font(.footnote))
-                    .foregroundStyle(theme.textSecondary)
+                DownloadStatusView(fraction: progress, bytes: TaskModel.bytes, onCancel: { engine.cancelDownload() })
             } else {
                 if case .failed(let message) = engine.state {
                     Text(message)

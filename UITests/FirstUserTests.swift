@@ -21,7 +21,7 @@ final class FirstUserTests: XCTestCase {
     func testImpatient() {
         start("impatient")
         shot("first-launch")
-        tap("Скачать")
+        tapFirst(beginning: "Скачать")
         sleep(2)
         shot("downloading")
         waitForModel()
@@ -42,18 +42,14 @@ final class FirstUserTests: XCTestCase {
         for _ in 0..<60 where loading.exists { sleep(5) }
         sleep(10)
         shot("tasks-after-download")
+        waitForTask()
+        shot("tasks-tab-filled")
         tap("Записи")
         openFirstRecording()
-        shot("detail")
-        tapFirst(beginning: "Найти задачи")
-        sleep(3)
-        shot("detail-looking-for-tasks")
-        waitForTask()
         shot("detail-tasks")
         back()
         tap("Задачи")
         sleep(1)
-        shot("tasks-tab-filled")
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'смету'")).firstMatch.tap()
         sleep(1)
         shot("task-edit")
@@ -90,7 +86,7 @@ final class FirstUserTests: XCTestCase {
         tapFirst(beginning: "Языки и модель")
         sleep(1)
         shot("settings-languages")
-        tap("Скачать")
+        tapFirst(beginning: "Скачать")
         sleep(3)
         shot("settings-downloading")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Модель установлена'")).firstMatch.waitForExistence(timeout: 600))
@@ -109,7 +105,7 @@ final class FirstUserTests: XCTestCase {
         network("3g")
         start("smallphone")
         shot("first-launch")
-        tap("Скачать")
+        tapFirst(beginning: "Скачать")
         sleep(5)
         shot("download-5s")
         sleep(40)
@@ -124,9 +120,9 @@ final class FirstUserTests: XCTestCase {
         shot("download-connection-lost")
         network("on")
         sleep(5)
-        if button("Скачать").exists {
+        if download.exists {
             shot("download-failed")
-            tap("Скачать")
+            tapFirst(beginning: "Скачать")
         }
         waitForModel()
         shot("home")
@@ -155,12 +151,12 @@ final class FirstUserTests: XCTestCase {
         shot("languages-toggled")
         tapFirst(beginning: "Русский")
         shot("russian-toggled")
-        if !button("Скачать").exists { tapFirst(beginning: "Русский") }
-        button("Скачать").doubleTap()
+        if !download.exists { tapFirst(beginning: "Русский") }
+        download.doubleTap()
         taps += 2
         sleep(2)
         shot("download-double-tap")
-        tap("Пропустить")
+        tapFirst(beginning: app.buttons["Пропустить"].exists ? "Пропустить" : "Продолжить")
         sleep(1)
         shot("skipped-while-downloading")
 
@@ -220,7 +216,7 @@ final class FirstUserTests: XCTestCase {
         tapFirst(beginning: "Языки и модель")
         sleep(1)
         shot("languages-after-relaunch")
-        if button("Скачать").exists { tap("Скачать") }
+        if download.exists { tapFirst(beginning: "Скачать") }
         back()
         tap("Готово")
         waitForText()
@@ -233,7 +229,20 @@ final class FirstUserTests: XCTestCase {
         shot("swipe-delete")
         if button("Удалить").exists { tap("Удалить") }
         sleep(1)
+        shot("delete-question")
+        if button("Удалить").exists { tap("Удалить") }
+        sleep(1)
         shot("deleted")
+
+        // The app is closed in the middle of a recording.
+        let before = app.cells.count
+        tap("Записать")
+        sleep(4)
+        app.terminate()
+        app.launch()
+        sleep(6)
+        shot("closed-while-recording")
+        note("RECORDINGS before \(before), after being closed while recording \(app.cells.count)")
         let search = app.searchFields.firstMatch
         if search.exists {
             search.tap()
@@ -241,6 +250,28 @@ final class FirstUserTests: XCTestCase {
             sleep(1)
             shot("search-nothing")
         }
+    }
+
+    /// A meeting: longer than one piece the app reads at a time.
+    func testLong() {
+        start("long")
+        tapFirst(beginning: "Скачать")
+        waitForModel()
+        record(seconds: 4, name: "recording")
+        sleep(30)
+        shot("transcribing")
+        let began = Date()
+        let busy = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Расшифровка'")).firstMatch
+        for minute in 0..<18 where busy.exists {
+            sleep(60)
+            if minute < 4 { shot("transcribing-\(minute + 1)-min") }
+        }
+        note("LONG TEXT in \(Int(Date().timeIntervalSince(began)) + 30)s")
+        openFirstRecording()
+        shot("detail")
+        let text = app.staticTexts.allElementsBoundByIndex.map(\.label).max { $0.count < $1.count } ?? ""
+        note("LONG TEXT \(text.count) characters: \(text)")
+        XCTAssertTrue(text.contains("Дыня") || text.contains("дыня"), "the end of the recording is missing")
     }
 
     /// Needs the largest letters iOS has.
@@ -275,6 +306,10 @@ final class FirstUserTests: XCTestCase {
 
     private func button(_ label: String) -> XCUIElement {
         app.buttons[label].firstMatch
+    }
+
+    private var download: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Скачать'")).firstMatch
     }
 
     private func tap(_ label: String) {
@@ -337,6 +372,8 @@ final class FirstUserTests: XCTestCase {
 
     private func waitForText() {
         let began = Date()
+        // The processor is busy with the model; asking for the screen at once may time out.
+        sleep(8)
         let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Тимур'")).firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 420), "no text")
         note("TEXT in \(Int(Date().timeIntervalSince(began)))s")
