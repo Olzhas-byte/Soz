@@ -3,6 +3,10 @@ name: First users
 
 on:
   workflow_dispatch:
+    inputs:
+      tests:
+        description: Which newcomers, as a JSON list
+        default: '["testImpatient", "testSkeptic", "testSmallPhoneSlowNetwork", "testBreaker", "testLargeText", "testLong", "testSmallMemory"]'
 
 permissions:
   contents: read
@@ -14,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [testImpatient, testSkeptic, testSmallPhoneSlowNetwork, testBreaker, testLargeText, testLong, testSmallMemory]
+        test: ${{ fromJSON(inputs.tests) }}
     steps:
       - uses: actions/checkout@v4
       # What scripts/prepare.sh fetches or compiles. A changed script starts afresh.
