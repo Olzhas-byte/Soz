@@ -111,7 +111,7 @@ struct TimeFinder {
             "(?:до|к|в|после|около|с)\\s+\\d{1,2}(?:[:.]\\d{2})?(?:\\s+час(?:а|ов)?)?(?:\\s+(?:\(ruPart)))?",
             // Without "o'clock" a spoken number is a time only at the end, before a comma, a verb or another time word:
             // "at ten to call" but not "to three companies".
-            "(?:до|к|в|после|около|с)\\s+(?:\(ruNumber))(?:\\s+час(?:а|ов)?(?:\\s+(?:\(ruPart)))?|\\s+(?:\(ruPart))|(?=\\s*(?:$|[,.;!?]))|(?=\\s+\\p{L}+(?:ть|ти|чь|ться|тись)(?!\\p{L}))|(?=\\s+(?:до|к|в|и|на|завтра|сегодня)(?!\\p{L})))",
+            "(?:до|к|в|после|около|с)\\s+(?:\(ruNumber))(?:\\s+час(?:а|ов)?(?:\\s+(?:\(ruPart)))?|\\s+(?:\(ruPart))|(?=\\s*(?:$|[,.;!?]))|(?=\\s+\\p{L}+(?:ть|ти|чь|ться|тись)(?!\\p{L}))|(?=\\s+(?:до|к|в|и|на|завтра|сегодня|напомни(?:те)?)(?!\\p{L})))",
             // English
             "(?:by\\s+|until\\s+|before\\s+)?(?:today|tonight|tomorrow|the day after tomorrow)(?:\\s+(?:morning|afternoon|evening|night))?",
             "in the (?:morning|afternoon|evening)",

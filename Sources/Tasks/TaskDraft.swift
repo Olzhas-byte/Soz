@@ -231,7 +231,9 @@ enum TaskRules {
 
     /// "Созвон был в десять", "вчера отправил смету": told, not planned. "Надо было позвонить" may still be planned.
     private static func isOver(_ source: String) -> Bool {
-        matches("(?:был[аои]?|вчера|позавчера)(?!\\p{L})", source) && !matches("\\p{L}+(?:ть|ти|чь|ться|тись)(?!\\p{L})", source)
+        // "Десять" only looks like a verb.
+        matches("(?:был[аои]?|вчера|позавчера)(?!\\p{L})", source)
+            && !matches("(?!(?:пять|шесть|девять|десять|\\p{L}+дцать|почти|пути)(?!\\p{L}))\\p{L}+(?:ть|ти|чь|ться|тись)(?!\\p{L})", source)
     }
 
     /// "Данияру скинуть пятьдесят тысяч" without Данияр is a useless task.
