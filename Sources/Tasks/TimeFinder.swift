@@ -55,7 +55,7 @@ struct TimeFinder {
     /// "in the evening" and the like, when no clock time was said.
     static func dayPart(_ words: String) -> String? {
         words.range(
-            of: "утром|дн[её]м|вечером|ночью|таңертең|кешке|in the (morning|afternoon|evening)|tonight",
+            of: "утром|с (самого )?утра|дн[её]м|вечером|ночью|таңертең|кешке|in the (morning|afternoon|evening)|tonight",
             options: [.regularExpression, .caseInsensitive]
         ).map { String(words[$0]) }
     }
@@ -99,7 +99,7 @@ struct TimeFinder {
         let patterns = [
             // Russian
             "(?:до\\s+|к\\s+|на\\s+)?(?:сегодня|завтра|послезавтра)",
-            "утром|дн[её]м|вечером|ночью|летом|зимой|весной|осенью",
+            "утром|с\\s+(?:самого\\s+)?утра(?:\\s+пораньше)?|дн[её]м|вечером|ночью|летом|зимой|весной|осенью",
             "кажд\\p{L}+\\s+(?:\(ruDay)|утро|день|вечер|недел\\p{L}*|месяц)",
             "через\\s+(?:\\p{L}+\\s+|\\d+\\s+)?(?:минут\\p{L}*|час(?:а|ов|ик)?|день|дн\\p{L}+|недел\\p{L}*|месяц\\p{L}*|год\\p{L}*|полчаса)",
             "\(ruPrep)(?:следующ|эт|ближайш)\\p{L}+\\s+(?:\(ruDay)|недел\\p{L}*|месяц\\p{L}*|год\\p{L}*)",
@@ -161,7 +161,12 @@ struct TimeFinder {
 
         var day = self.day(in: words, today: today)
         guard let clock = clock(in: words) else {
-            if day == nil, Self.dayPart(words) != nil { day = today }
+            if day == nil, let part = Self.dayPart(words) {
+                // "In the morning" said when the morning is already going or gone means the next one.
+                let hour = calendar.component(.hour, from: now)
+                let isGone = Self.match("утр|таңертең|morning", part) != nil ? hour >= 9 : Self.match("дн[её]м|afternoon", part) != nil && hour >= 17
+                day = isGone ? calendar.date(byAdding: .day, value: 1, to: today) : today
+            }
             return day.map { ($0, false) }
         }
         let base = day ?? today
@@ -289,7 +294,7 @@ struct TimeFinder {
         guard hour < 24, minute < 60 else { return nil }
 
         let isEvening = Self.match("вечером|кешке|evening|tonight|afternoon|днем", words) != nil
-        let isMorning = Self.match("утром|утро|таңертең|morning", words) != nil
+        let isMorning = Self.match("утром|утро|с (самого )?утра|таңертең|morning", words) != nil
         switch part {
         case "дня", "вечера", "pm", "p.m":
             if hour < 12 { hour += 12 }

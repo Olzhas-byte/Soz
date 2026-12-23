@@ -1,14 +1,16 @@
 // Asks a running llama-server to split every phrase into tasks and scores the answers.
 // Usage: node run.mjs <label> <en|ru|source> <server pid>
+// PROMPT: another prompt file to try. APPLY: the built apply/main.swift, to score what the app would show.
 // "source": the model quotes the words each task comes from and plain code finds the time in them.
 import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { cases } from "./cases.mjs";
 import { findTime } from "./time.mjs";
 
 const [label, language, pid] = process.argv.slice(2);
 const lists = ["work", "personal", "home", "shopping", "health", "finance", "study", "other"];
 
-const prompt = JSON.parse(readFileSync(new URL("../../Sources/Tasks/TaskPrompt.json", import.meta.url), "utf8"));
+const prompt = JSON.parse(readFileSync(process.env.PROMPT ?? new URL("../../Sources/Tasks/TaskPrompt.json", import.meta.url), "utf8"));
 const bySource = language === "source";
 const instructions = {
   source: prompt.ru.system,
@@ -70,6 +72,7 @@ function score(expected, got) {
     const index = left.findIndex((item) => task.t.test(item.title.toLowerCase()));
     if (index < 0) { errors.push(`missed ${task.t}`); continue; }
     const [item] = left.splice(index, 1);
+    if (task.n?.test(item.title.toLowerCase())) errors.push(`invented "${item.title}"`);
     const when = item.when.trim().toLowerCase();
     if (task.w === null && when) errors.push(`invented time "${item.when}"`);
     if (task.w && !task.w.test(when)) errors.push(`wrong time "${item.when}" for ${task.t}`);
@@ -88,19 +91,21 @@ for (const item of cases) {
     raw = answer.choices[0].message.content;
     usage = answer.usage; timings = answer.timings ?? {};
     got = JSON.parse(raw).tasks;
-    if (bySource) for (const task of got) task.when = findTime(task.source);
+    if (process.env.APPLY) got = JSON.parse(execFileSync(process.env.APPLY, { input: JSON.stringify({ note: item.text, answer: raw }) + "\n" }));
+    else if (bySource) for (const task of got) task.when = findTime(task.source);
   } catch (error) { failure = String(error).slice(0, 300); }
   const result = score(item.tasks, got);
   if (failure) { result.errors.push(failure); result.hard += 1; }
-  results.push({ id: item.id, text: item.text, got, seconds: (Date.now() - started) / 1000, tokens: usage.completion_tokens, speed: timings.predicted_per_second, expected: item.tasks.length, ...result, failure, raw: failure ? raw : undefined });
+  results.push({ id: item.id, text: item.text, got, seconds: (Date.now() - started) / 1000, tokens: usage.completion_tokens, speed: timings.predicted_per_second, expected: item.tasks.length, ...result, failure, raw });
+  if (/^errand/.test(item.id)) console.log("     model: " + raw);
   console.log(`${result.hard ? "FAIL" : result.errors.length ? "list" : "ok  "} ${item.id} ${got.map((t) => `[${t.title} | ${t.when} | ${t.list}]`).join(" ")} ${result.errors.length ? "=> " + result.errors.join("; ") : ""}`);
 }
 const memory = Number(/VmHWM:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))[1]) / 1000;
 const group = (prefix) => results.filter((r) => prefix.test(r.id));
 const passed = (items) => `${items.filter((r) => !r.hard).length}/${items.length}`;
 const ru = group(/^ru/);
-const summary = { label, language, ru: passed(ru), fresh: passed(group(/^new/)), found: `${results.filter((r) => /^(ru|new)/.test(r.id) && !r.errors.some((e) => /^(missed|extra)/.test(e))).length}/${group(/^(ru|new)/).length}`, other: passed(group(/^(mix|kk)/)), english: passed(group(/^en/)),
+const summary = { label, language, ru: passed(ru), fresh: passed(group(/^new/)), found: `${results.filter((r) => /^(ru|new)/.test(r.id) && !r.errors.some((e) => /^(missed|extra)/.test(e))).length}/${group(/^(ru|new)/).length}`, other: passed(group(/^(mix|kk)/)), english: passed(group(/^en\d/)), errands: passed(group(/^errand/)),
   lists: `${ru.reduce((n, r) => n + r.lists, 0)}/${ru.reduce((n, r) => n + r.expected, 0)}`,
   secondsPerPhrase: +(results.reduce((n, r) => n + r.seconds, 0) / results.length).toFixed(1), memoryMB: Math.round(memory) };
 console.log("SUMMARY " + JSON.stringify(summary));
-writeFileSync(`result-${label}-${language}.json`, JSON.stringify({ summary, results }, null, 1));
+writeFileSync(`result-${label}-${language}${process.env.NAME ? "-" + process.env.NAME : ""}.json`, JSON.stringify({ summary, results }, null, 1));

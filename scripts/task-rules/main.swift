@@ -58,6 +58,10 @@ let phrases: [(String, String)] = [
     ("Сходить в 3 магазина", "в 3 | 12-22 15:00"), // Known limit: digits always read as a time.
     ("Поговорить со Светой о среде обитания", "среде | 12-23"), // Known limit.
     ("Купить хлеб и молоко", "-"),
+    ("С утра напомнить зайти в ателье", "с утра | 12-23"),
+    ("завтра с утра в 8 пробежка", "завтра с утра в 8 | 12-23 08:00"),
+    ("в субботу с самого утра на рынок", "в субботу с самого утра | 12-26"),
+    ("днём позвонить в банк", "днём | 12-22"),
     ("Подготовиться к семинару", "-"),
     ("Позвонить в пять утра завтра", "в пять утра завтра | 12-23 05:00"),
     ("Сдать до полудня", "до полудня | 12-23 12:00"),
@@ -67,7 +71,7 @@ let phrases: [(String, String)] = [
     ("кешке нан сатып алу керек", "кешке | 12-22"),
     ("Сенбіде базарға бару", "сенбіде | 12-26"),
     ("Сәрсенбіде жиналыс", "сәрсенбіде | 12-23"),
-    ("Таңертең жүгіру", "таңертең | 12-22"),
+    ("Таңертең жүгіру", "таңертең | 12-23"),
     // English
     ("Call Tim tomorrow at 10", "tomorrow at 10 | 12-23 10:00"),
     ("send the report by Friday", "by friday | 12-25"),
@@ -118,11 +122,38 @@ for (note, expected) in [("Купить молоко", "ru"), ("Ертең на�
     check("language " + note, TaskRules.language(of: note), expected)
 }
 
+// What the model answered on the owner's phone, and the like. Each task: source, title, list.
+func tasks(_ note: String, _ items: [[String]]) -> String {
+    let answer = try! String(data: JSONSerialization.data(withJSONObject: ["tasks": items.map { ["source": $0[0], "title": $0[1], "list": $0[2]] }]), encoding: .utf8)!
+    let drafts = (try? TaskRules.drafts(from: answer, note: note, now: now, calendar: calendar)) ?? []
+    return drafts.map { "\($0.title)/\($0.when)/\($0.list.rawValue)" }.joined(separator: "; ")
+}
+let trousers = "С утра напомнить зайти в ателье, забрать брюки."
+let errands: [(String, [[String]], String)] = [
+    (trousers, [["С утра напомнить зайти в ателье", "Записаться в ателье", "personal"], ["забрать брюки", "Забрать брюки", "shopping"]], "Зайти в ателье, забрать брюки/с утра/personal"),
+    (trousers, [[trousers, "Записаться в ателье", "personal"], [trousers, "Забрать брюки", "shopping"]], "Зайти в ателье, забрать брюки/с утра/personal"),
+    (trousers, [["С утра напомнить зайти в ателье", "Записаться в ателье", "personal"]], "Зайти в ателье/с утра/personal"),
+    ("Заехать в аптеку и купить витамины, позвонить маме.", [["Заехать в аптеку", "Заехать в аптеку", "health"], ["купить витамины", "Купить витамины", "shopping"], ["позвонить маме", "Позвонить маме", "personal"]], "Заехать в аптеку и купить витамины//shopping; Позвонить маме//personal"),
+    ("Сходить в магазин, купить хлеб, молоко и сыр.", [["Сходить в магазин", "Сходить в магазин", "shopping"], ["купить хлеб, молоко и сыр", "Купить хлеб, молоко и сыр", "shopping"]], "Сходить в магазин, купить хлеб, молоко и сыр//shopping"),
+    // These stay apart.
+    ("Заехать в банк, забрать детей из садика.", [["Заехать в банк", "Заехать в банк", "finance"], ["забрать детей из садика", "Забрать детей из садика", "personal"]], "Заехать в банк//finance; Забрать детей из садика//personal"),
+    ("Сходить в банк, позвонить маме.", [["Сходить в банк", "Сходить в банк", "finance"], ["позвонить маме", "Позвонить маме", "personal"]], "Сходить в банк//finance; Позвонить маме//personal"),
+    ("Завтра зайти в банк, забрать брюки в пятницу.", [["Завтра зайти в банк", "Зайти в банк", "finance"], ["забрать брюки в пятницу", "Забрать брюки", "personal"]], "Зайти в банк/завтра/finance; Забрать брюки/в пятницу/personal"),
+    ("Купить молоко, зайти в аптеку купить витамины.", [["Купить молоко, зайти в аптеку купить витамины.", "Купить молоко", "shopping"], ["зайти в аптеку купить витамины", "Зайти в аптеку", "health"], ["купить витамины", "Купить витамины", "shopping"]], "Купить молоко//shopping; Зайти в аптеку купить витамины//shopping"),
+    ("Сходить в зал потренироваться и купить молоко.", [["Сходить в зал потренироваться", "Сходить в зал", "health"], ["купить молоко", "Купить молоко", "shopping"]], "Сходить в зал//health; Купить молоко//shopping"),
+    ("Stop by the bakery and pick up the cake tomorrow.", [["Stop by the bakery", "Stop by the bakery", "personal"], ["pick up the cake tomorrow", "Pick up the cake", "shopping"]], "Stop by the bakery and pick up the cake/tomorrow/personal"),
+    // The lead is not a part of the thing to do, except when it is.
+    ("Напомни мне выключить обогреватель.", [["Напомни мне выключить обогреватель", "Напомни мне выключить обогреватель", "home"]], "Выключить обогреватель//home"),
+    ("Напомнить папе про таблетки.", [["Напомнить папе про таблетки", "Напомнить папе про таблетки", "health"]], "Напомнить папе про таблетки//health"),
+    ("Нужны лампочки.", [["Нужны лампочки", "Купить лампочки", "shopping"]], "Купить лампочки//shopping"),
+]
+for (note, items, expected) in errands { check("errand " + note, tasks(note, items), expected) }
+
 let long = String(repeating: "Надо сделать одно дело и потом другое. ", count: 40)
 let parts = TaskRules.parts(of: long)
 check("parts", "\(parts.allSatisfy { $0.count <= 400 }) \(parts.joined(separator: " ") == long.trimmingCharacters(in: .whitespaces))", "true true")
 let endless = String(repeating: "слово ", count: 200).trimmingCharacters(in: .whitespaces)
 check("endless", "\(TaskRules.parts(of: endless).allSatisfy { $0.count <= 400 }) \(TaskRules.parts(of: endless).joined(separator: " ") == endless)", "true true")
 
-print(failures == 0 ? "All \(phrases.count + titles.count + lists.count + 10) checks passed" : "\(failures) checks failed")
+print(failures == 0 ? "All \(phrases.count + titles.count + lists.count + errands.count + 10) checks passed" : "\(failures) checks failed")
 exit(failures == 0 ? 0 : 1)

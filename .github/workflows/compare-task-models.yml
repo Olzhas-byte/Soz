@@ -41,7 +41,17 @@ jobs:
           pid=$!
           for i in $(seq 60); do curl -sf http://127.0.0.1:8080/health >/dev/null && break; sleep 2; done
           curl -sf http://127.0.0.1:8080/health || { tail -40 server.log; exit 1; }
-          cd experiments/tasks && node run.mjs "${{ matrix.model.label }}" "${{ matrix.language }}" "$pid"
+          swiftc -swift-version 5 Sources/Tasks/TimeFinder.swift Sources/Tasks/TaskDraft.swift experiments/tasks/apply/main.swift -o /tmp/apply
+          cd experiments/tasks
+          node run.mjs "${{ matrix.model.label }}" "${{ matrix.language }}" "$pid"
+          if [ "${{ matrix.language }}" = source ]; then
+            export APPLY=/tmp/apply
+            for name in app prompt-errand prompt-errand-example; do
+              echo "=== $name with the app's rules"
+              if [ "$name" != app ]; then export PROMPT="$PWD/$name.json"; fi
+              NAME="$name" node run.mjs "${{ matrix.model.label }}" "${{ matrix.language }}" "$pid"
+            done
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: result-${{ matrix.model.label }}-${{ matrix.language }}

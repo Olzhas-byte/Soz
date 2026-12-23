@@ -68,6 +68,20 @@ export const cases = [
     { t: /урок/, w: /вечер/, c: ["study", "home", "personal"] }, { t: /портфел/, c: ["study", "home", "personal"] }, { t: /форм/, c: ["home", "personal"] }] },
   { id: "new14", text: "Встретиться с юристом во вторник, точнее в среду, в два часа дня.", tasks: [{ t: /юрист/, w: /^(?!.*вторник).*сред.*(два|2)/, c: ["work", "personal"] }] },
   { id: "new15", text: "Починить кран на кухне, он опять капает.", tasks: [{ t: /кран/, w: null, c: ["home"] }] },
+  // Going somewhere to do something is one task. errand01 came from the owner's phone and was split into two.
+  { id: "errand01", text: "С утра напомнить зайти в ателье, забрать брюки.", tasks: [{ t: /ателье.*брюк/, n: /запис/, w: /утра/, c: ["personal", "home", "other"] }] },
+  { id: "errand02", text: "Заехать в аптеку и купить витамины.", tasks: [{ t: /аптек.*витамин/, w: null, c: ["shopping", "health"] }] },
+  { id: "errand03", text: "Завтра после работы сходить на почту, забрать посылку и позвонить бабушке.", tasks: [
+    { t: /почт.*посылк/, w: /завтра/, c: ["personal", "home", "other"] }, { t: /бабушк/, c: ["personal"] }] },
+  { id: "errand04", text: "В субботу съездить на рынок, купить мясо, картошку и лук.", tasks: [{ t: /рын.*мяс.*карто.*лук/, w: /суббот/, c: ["shopping"] }] },
+  { id: "errand05", text: "Зайти в химчистку отдать пальто.", tasks: [{ t: /химчист.*пальто/, w: null, c: ["personal", "home", "other"] }] },
+  { id: "errand06", text: "Заехать в банк, забрать детей из садика и приготовить ужин.", tasks: [
+    { t: /банк/, c: ["finance", "personal", "other"] }, { t: /дет/, c: ["personal"] }, { t: /ужин/, c: ["home", "personal"] }] },
+  { id: "errand07", text: "Сходить в спортзал и написать начальнику про отпуск.", tasks: [
+    { t: /спортзал/, c: ["health", "personal"] }, { t: /начальник|отпуск/, c: ["work", "personal"] }] },
+  { id: "errand08", text: "Напомни завтра с утра забрать куртку из ремонта.", tasks: [{ t: /куртк/, w: /завтра с утра/, c: ["personal", "home", "other"] }] },
+  { id: "errand09", text: "Вечером к маме заехать, отдать ей ключи.", tasks: [{ t: /мам.*ключ/, w: /вечер/, c: ["personal", "home"] }] },
+  { id: "errand10", text: "Нужно подойти в школу, поговорить с учительницей.", tasks: [{ t: /школ|учитель/, c: ["personal", "study", "other"] }] },
   { id: "en1", text: "Call Tim tomorrow at ten, buy milk and send the report by Friday.", tasks: [
     { t: /tim/, w: /tomorrow at ten/, c: ["work", "personal"] }, { t: /milk/, w: null, c: ["shopping"] }, { t: /report/, w: /by friday/, c: ["work", "study"] }] },
   { id: "en2", text: "What a lovely day, I finally slept well and took a long walk.", tasks: [] },
