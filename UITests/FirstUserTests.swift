@@ -310,6 +310,39 @@ final class FirstUserTests: XCTestCase {
         network("on")
     }
 
+    /// A call comes while the phone is locked: everything from the Lock Screen.
+    func testLockScreen() {
+        start("lockscreen", extra: ["-interrupt", "12"])
+        tap("Пропустить")
+        sleep(1)
+        tap("Записать")
+        answer(allow: true)
+        sleep(2)
+        shot("recording")
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        shot("dynamic-island", of: XCUIScreen.main)
+        app.activate()
+        sleep(12)
+        shot("paused-in-app")
+        lock()
+        lock()
+        shot("locked-paused", of: XCUIScreen.main)
+        pressOnLockScreen("Продолжить")
+        sleep(3)
+        shot("locked-recording", of: XCUIScreen.main)
+        pressOnLockScreen("Остановить")
+        sleep(3)
+        shot("locked-stopped", of: XCUIScreen.main)
+        XCTAssertFalse(system.buttons["Остановить"].exists, "the banner stays after Stop")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        sleep(3)
+        shot("saved")
+        XCTAssertGreaterThanOrEqual(app.cells.count, 1, "nothing saved from the Lock Screen")
+    }
+
     /// Needs the largest letters iOS has.
     func testLargeText() {
         start("largetext", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
@@ -332,6 +365,23 @@ final class FirstUserTests: XCTestCase {
     }
 
     // MARK: - Steps
+
+    /// The side button: locks the phone, and pressed again lights the screen up.
+    private func lock() {
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        sleep(2)
+    }
+
+    private func pressOnLockScreen(_ label: String) {
+        let button = system.buttons[label].firstMatch
+        guard button.waitForExistence(timeout: 10) else {
+            XCTFail("no \(label) on the Lock Screen")
+            return note("MISSING on the Lock Screen: \(label)\n\(system.debugDescription.prefix(6000))")
+        }
+        taps += 1
+        note("TAP \(taps) \(label) on the Lock Screen")
+        button.tap()
+    }
 
     private func start(_ name: String, extra: [String] = []) {
         persona = name

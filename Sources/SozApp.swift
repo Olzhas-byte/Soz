@@ -13,6 +13,7 @@ struct SozApp: App {
 
     init() {
         LostRecordings.markLaunch()
+        Task { await RecordingActivity.endAll() }
         let engine = SpeechEngine()
         let tasks = TaskEngine()
         _engine = StateObject(wrappedValue: engine)

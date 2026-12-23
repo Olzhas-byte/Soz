@@ -229,6 +229,9 @@ struct RecordingsListView: View {
         if await recorder.start() {
             Analytics.shared.track("recording_started")
             showRecorder = true
+            // The buttons on the Lock Screen.
+            RecordingControls.stop = finishRecording
+            RecordingControls.goOn = { [recorder] in await recorder.resumeFromLockScreen() }
         }
     }
 
@@ -270,6 +273,8 @@ struct RecordingsListView: View {
 
     private func finishRecording() {
         showRecorder = false
+        RecordingControls.stop = nil
+        RecordingControls.goOn = nil
         guard let result = recorder.stop() else { return }
         // Otherwise the new recording could be hidden by an old search.
         search = ""
@@ -289,6 +294,8 @@ struct RecordingsListView: View {
 
     private func cancelRecording() {
         showRecorder = false
+        RecordingControls.stop = nil
+        RecordingControls.goOn = nil
         recorder.cancel()
     }
 

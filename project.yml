@@ -36,6 +36,7 @@ targets:
           - ru
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
+        NSSupportsLiveActivities: true
         NSMicrophoneUsageDescription: Soz records your voice to turn it into text right on this device.
         NSCalendarsFullAccessUsageDescription: Soz adds your tasks with a date to the calendar and moves them when you change them.
         NSAlarmKitUsageDescription: Soz sets an alarm when you ask for one in a recording or in a task.

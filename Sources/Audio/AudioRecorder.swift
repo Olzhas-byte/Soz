@@ -13,7 +13,13 @@ final class AudioRecorder: ObservableObject {
     @Published private(set) var levels: [Float] = []
     @Published var permissionDenied = false
     /// A call or another app took the microphone. What was said before is kept.
-    @Published private(set) var isInterrupted = false
+    @Published private(set) var isInterrupted = false {
+        didSet {
+            guard isInterrupted != oldValue, isRecording else { return }
+            banner.show(isInterrupted ? (isOutOfSpace ? .noSpace : .paused) : .recording, elapsed: elapsed)
+            isInterrupted ? stayAwake() : fallAsleep()
+        }
+    }
     @Published var couldNotStart = false
     @Published var wasTooShort = false
     private(set) var isOutOfSpace = false
@@ -26,6 +32,9 @@ final class AudioRecorder: ObservableObject {
     private var fileName: String?
     private var startDate = Date()
     private var observers: [NSObjectProtocol] = []
+    private let banner = RecordingBanner()
+    /// Some seconds after the microphone is gone: enough to go on by itself when a call is declined.
+    private var extraTime = UIBackgroundTaskIdentifier.invalid
 
     private let maxLevels = 48
 
@@ -60,8 +69,34 @@ final class AudioRecorder: ObservableObject {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
+    /// "Go on" on the Lock Screen. When iOS keeps the microphone, the banner says what to do.
+    func resumeFromLockScreen() async {
+        resume()
+        if isRecording, isInterrupted { banner.show(isOutOfSpace ? .noSpace : .stillBusy, elapsed: elapsed) }
+        await banner.settle()
+    }
+
+    private func stayAwake() {
+        guard extraTime == .invalid else { return }
+        extraTime = UIApplication.shared.beginBackgroundTask(withName: "microphone") { [weak self] in
+            MainActor.assumeIsolated { self?.fallAsleep() }
+        }
+    }
+
+    private func fallAsleep() {
+        guard extraTime != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(extraTime)
+        extraTime = .invalid
+    }
+
     /// Goes on in the same file. Fails while a call still holds the microphone; then `isInterrupted` stays.
     func resume() {
+        #if DEBUG
+        if Self.voiceFile != nil {
+            isInterrupted = false
+            return
+        }
+        #endif
         guard isRecording, isInterrupted, let recorder else { return }
         lastAttempt = Date()
         do {
@@ -122,6 +157,7 @@ final class AudioRecorder: ObservableObject {
             elapsed = 0
             levels = []
             isRecording = true
+            banner.show(.recording, elapsed: 0)
 
             timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
                 Task { @MainActor in
@@ -152,18 +188,28 @@ final class AudioRecorder: ObservableObject {
         return URL(fileURLWithPath: path)
     }
 
+    private var interruption: TimeInterval = 0
+
     private func startPlayingBack(_ voice: URL) {
         let started = Date()
         elapsed = 0
         levels = []
         isRecording = true
+        banner.show(.recording, elapsed: 0)
+        // `-interrupt <seconds>`: a call takes the microphone. Build machines get no calls.
+        interruption = UserDefaults.standard.double(forKey: "interrupt")
         // On disk from the first second, like a real recording.
         let name = UUID().uuidString + "." + voice.pathExtension
         try? FileManager.default.copyItem(at: voice, to: Recording.directory.appendingPathComponent(name))
         fileName = name
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.isRecording else { return }
+                guard let self, self.isRecording, !self.isInterrupted else { return }
+                if self.interruption > 0, self.elapsed >= self.interruption {
+                    self.interruption = 0
+                    self.isInterrupted = true
+                    return
+                }
                 self.elapsed = Date().timeIntervalSince(started)
                 self.levels = (self.levels + [Float.random(in: 0.1...0.8)]).suffix(self.maxLevels)
             }
@@ -229,6 +275,8 @@ final class AudioRecorder: ObservableObject {
         isRecording = false
         isInterrupted = false
         isWaitingForMicrophone = false
+        banner.hide()
+        fallAsleep()
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
     }
 

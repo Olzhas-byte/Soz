@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs on a macOS runner: one newcomer walks through the app in the simulator and photographs each step.
-# Usage: first-users.sh <testImpatient|testSkeptic|testSmallPhoneSlowNetwork|testBreaker|testLargeText|testLong|testSmallMemory> <output folder>
+# Usage: first-users.sh <testImpatient|testSkeptic|testSmallPhoneSlowNetwork|testBreaker|testLargeText|testLong|testSmallMemory|testLockScreen> <output folder>
 set -euo pipefail
 test="$1"
 mkdir -p "$2"

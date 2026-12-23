@@ -3,3 +3,12 @@
 "Starts a new recording with one tap." = "Начинает новую запись одним нажатием.";
 "Start recording" = "Начать запись";
 "Opens Soz and starts recording right away." = "Открывает Soz и сразу начинает запись.";
+"Recording" = "Идёт запись";
+"Recording is paused" = "Запись на паузе";
+"The microphone is busy. What you said is saved." = "Микрофон занят. Всё, что вы сказали, сохранено.";
+"The microphone is still busy. Open Soz to go on." = "Микрофон ещё занят. Откройте Soz, чтобы продолжить.";
+"There is no free space on this iPhone." = "На iPhone закончилось место.";
+"Go on" = "Продолжить";
+"Stop" = "Остановить";
+"Go on recording" = "Продолжить запись";
+"Stop recording" = "Остановить запись";

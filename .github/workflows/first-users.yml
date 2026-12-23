@@ -6,7 +6,7 @@ on:
     inputs:
       tests:
         description: Which newcomers, as a JSON list
-        default: '["testImpatient", "testSkeptic", "testSmallPhoneSlowNetwork", "testBreaker", "testLargeText", "testLong", "testSmallMemory"]'
+        default: '["testImpatient", "testSkeptic", "testSmallPhoneSlowNetwork", "testBreaker", "testLargeText", "testLong", "testSmallMemory", "testLockScreen"]'
 
 permissions:
   contents: read
