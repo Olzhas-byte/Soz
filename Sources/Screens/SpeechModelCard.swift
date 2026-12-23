@@ -11,7 +11,7 @@ struct SpeechModelCard: View {
     static func isNeeded(_ engine: SpeechEngine) -> Bool {
         if case .downloading = engine.state { return true }
         if case .failed = engine.state { return true }
-        return engine.installedModel == nil
+        return engine.installedModel == nil || engine.needsBetterModel
     }
 
     var body: some View {
@@ -23,7 +23,7 @@ struct SpeechModelCard: View {
                 DownloadStatusView(
                     fraction: fraction,
                     bytes: Int64(engine.requiredModel.megabytes) * 1_000_000,
-                    onCancel: engine.canCancelDownload ? { engine.cancelDownload() } : nil
+                    onCancel: { engine.cancelDownload() }
                 )
             case .loading:
                 HStack(spacing: 12) {
@@ -37,26 +37,38 @@ struct SpeechModelCard: View {
                     Text(message)
                         .font(theme.font(.footnote))
                         .foregroundStyle(theme.accent)
+                } else if engine.needsBetterModel {
+                    Text("The model on this iPhone knows only English. For the languages you picked, download another one.")
+                        .font(theme.font(.footnote))
+                        .foregroundStyle(theme.textSecondary)
                 } else {
                     Text("You can record now. The text will appear when the model is downloaded.")
                         .font(theme.font(.footnote))
                         .foregroundStyle(theme.textSecondary)
                 }
-                Button {
-                    Analytics.shared.track("model_download_started", properties: ["model": engine.requiredModel.rawValue])
-                    Task { await engine.install() }
-                } label: {
+                if engine.languages.isEmpty {
+                    NavigationLink {
+                        LanguageSetupView(isFirstRun: false, onDone: {})
+                    } label: {
+                        Text("Pick languages")
+                    }
+                    .buttonStyle(.factoryPrimary)
+                } else if engine.isRequiredModelDownloaded {
                     // Already on the phone: only starting it did not work.
-                    Text(engine.isRequiredModelDownloaded
-                        ? String(localized: "Try again")
-                        : String(localized: "Download") + " · " + engine.requiredModel.sizeText)
+                    Button("Try again") { install() }
+                        .buttonStyle(.factoryPrimary)
+                } else {
+                    DownloadButton(title: engine.downloadText, size: engine.requiredModel.sizeText, action: install)
                 }
-                .buttonStyle(.factoryPrimary)
-                .disabled(engine.languages.isEmpty)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .factoryCard()
+    }
+
+    private func install() {
+        Analytics.shared.track("model_download_started", properties: ["model": engine.requiredModel.rawValue])
+        Task { await engine.install() }
     }
 
     private var title: LocalizedStringKey {

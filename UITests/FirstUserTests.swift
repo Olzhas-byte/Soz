@@ -156,7 +156,7 @@ final class FirstUserTests: XCTestCase {
         taps += 2
         sleep(2)
         shot("download-double-tap")
-        tapFirst(beginning: app.buttons["Пропустить"].exists ? "Пропустить" : "Продолжить")
+        tapFirst(beginning: app.buttons["Пропустить"].exists ? "Пропустить" : "Записывать")
         sleep(1)
         shot("skipped-while-downloading")
 
@@ -256,6 +256,7 @@ final class FirstUserTests: XCTestCase {
     func testLong() {
         start("long")
         tapFirst(beginning: "Скачать")
+        stopAndContinue()
         waitForModel()
         record(seconds: 4, name: "recording")
         sleep(30)
@@ -272,6 +273,37 @@ final class FirstUserTests: XCTestCase {
         let text = app.staticTexts.allElementsBoundByIndex.map(\.label).max { $0.count < $1.count } ?? ""
         note("LONG TEXT \(text.count) characters: \(text)")
         XCTAssertTrue(text.contains("Дыня") || text.contains("дыня"), "the end of the recording is missing")
+    }
+
+    /// A phone with less than 6 GB of memory gets another model.
+    func testSmallMemory() {
+        start("smallmemory", extra: ["-smallMemory", "YES"])
+        shot("first-launch")
+        tapFirst(beginning: "Скачать")
+        stopAndContinue()
+        sleep(2)
+        XCUIDevice.shared.press(.home)
+        sleep(8)
+        app.activate()
+        sleep(1)
+        shot("download-after-leaving")
+        waitForModel()
+        shot("home")
+        record(seconds: 5, name: "recording")
+        waitForText()
+        shot("text-in-list")
+        note("FIRST SUCCESS after \(taps) taps")
+        // Without the internet, as promised.
+        network("off")
+        app.terminate()
+        app.launch()
+        sleep(5)
+        record(seconds: 5, name: "recording-offline")
+        let texts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Тимур'"))
+        for _ in 0..<60 where texts.count < 2 { sleep(5) }
+        shot("offline")
+        XCTAssertEqual(texts.count, 2, "no text without the internet")
+        network("on")
     }
 
     /// Needs the largest letters iOS has.
@@ -302,6 +334,16 @@ final class FirstUserTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU", "-voice", ProcessInfo.processInfo.environment["VOICE"] ?? ""] + extra
         app.launch()
         sleep(3)
+    }
+
+    private func stopAndContinue() {
+        sleep(3)
+        tap("Остановить загрузку")
+        sleep(2)
+        shot("download-stopped")
+        tapFirst(beginning: "Продолжить загрузку")
+        sleep(1)
+        shot("download-continued")
     }
 
     private func button(_ label: String) -> XCUIElement {
@@ -387,7 +429,9 @@ final class FirstUserTests: XCTestCase {
     private func waitForTask() {
         let began = Date()
         let task = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'Подготовить смету'")).firstMatch
-        XCTAssertTrue(task.waitForExistence(timeout: 420), "no tasks")
+        // waitForExistence noticed the tasks only at its very end, minutes after they were on the screen.
+        while !task.exists, Date().timeIntervalSince(began) < 600 { sleep(2) }
+        XCTAssertTrue(task.exists, "no tasks")
         note("TASKS in \(Int(Date().timeIntervalSince(began)))s")
     }
 

@@ -67,7 +67,11 @@ enum SpeechModel: String, CaseIterable {
 
     /// GigaAM is a large model; phones with less than 6 GB of memory stay on Whisper.
     static var deviceRunsGiga: Bool {
-        ProcessInfo.processInfo.physicalMemory >= 5_500_000_000
+        #if DEBUG
+        // `-smallMemory YES`: how the app works on a phone that cannot run it.
+        if UserDefaults.standard.bool(forKey: "smallMemory") { return false }
+        #endif
+        return ProcessInfo.processInfo.physicalMemory >= 5_500_000_000
     }
 
     /// The model that fits the hardest of the chosen languages.

@@ -13,6 +13,7 @@ struct RecordingsListView: View {
     @Query(sort: \Recording.createdAt, order: .reverse) private var recordings: [Recording]
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var request = RecordingRequest.shared
     @StateObject private var recorder = AudioRecorder()
     @State private var path = NavigationPath()
@@ -20,6 +21,8 @@ struct RecordingsListView: View {
     @State private var showSettings = false
     @State private var showRecorder = false
     @State private var deleting: Recording?
+    /// Kept apart: the question is still on screen when the recording is already gone.
+    @State private var deletionText = ""
     @AppStorage("homeSection") private var section = HomeSection.recordings
 
     enum HomeSection: String {
@@ -33,9 +36,14 @@ struct RecordingsListView: View {
         return recordings.filter { $0.transcript.matches(query) }
     }
 
+    /// With the largest letters the text reaches the red button, so there it gets a place of its own.
+    private var layout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(ZStackLayout(alignment: .bottom))
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
-            ZStack(alignment: .bottom) {
+            layout {
                 if section == .tasks {
                     TasksListView(search: search)
                 } else if recordings.isEmpty {
@@ -74,33 +82,34 @@ struct RecordingsListView: View {
                 SettingsView()
             }
             .modifier(RecorderAlerts(recorder: recorder))
-            .confirmationDialog("Delete this recording?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { recording in
+            // Not a dialog with an arrow: it pointed at the next recording.
+            .alert("Delete this recording?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { recording in
                 Button("Delete", role: .destructive) { delete(recording) }
-            } message: { recording in
-                if !recording.tasks.isEmpty { Text("Tasks found in it will stay.") }
-            }
-            .task {
-                // Not tied to this screen: opening a recording must not stop the work.
-                Task {
-                    await LostRecordings.restore(in: context)
-                    await queue.run(in: context)
-                }
-            }
-            // The first thing to see after the download is tasks from what was already said.
-            .onChange(of: tasks.isInstalled) { _, isInstalled in
-                if isInstalled, tasks.isAutomatic {
-                    queue.findTasks(inOlder: recordings, limit: 5, context: context)
-                }
-            }
-            // Also on return to the app: work that iOS stopped in the background goes on.
-            .task(id: [engine.isReady, tasks.isInstalled, scenePhase == .active]) {
-                guard scenePhase == .active else { return }
-                Task {
-                    await queue.run(in: context)
-                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text(deletionText)
             }
         }
-        // On the stack, not the list: these must also work while a recording is open.
+        // On the stack, not the list: all this must also work while a recording is open.
+        .task {
+            Task {
+                await LostRecordings.restore(in: context)
+                await queue.run(in: context)
+            }
+        }
+        // The first thing to see after the download is tasks from what was already said.
+        .onChange(of: tasks.isInstalled) { _, isInstalled in
+            if isInstalled, tasks.isAutomatic {
+                queue.findTasks(inOlder: recordings, limit: 5, context: context)
+            }
+        }
+        // Also on return to the app: work that iOS stopped in the background goes on.
+        .task(id: [engine.isReady, tasks.isInstalled, scenePhase == .active]) {
+            guard scenePhase == .active else { return }
+            Task {
+                await queue.run(in: context)
+            }
+        }
         .fullScreenCover(isPresented: $showRecorder) {
             RecorderView(recorder: recorder, onStop: finishRecording, onCancel: cancelRecording)
         }
@@ -111,22 +120,23 @@ struct RecordingsListView: View {
 
     private var list: some View {
         List {
-            if SpeechModelCard.isNeeded(engine), search.isEmpty {
-                SpeechModelCard()
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
+            if !typeSize.isAccessibilitySize { modelCard }
             ForEach(filtered) { recording in
                 NavigationLink(value: recording) {
                     RecordingRow(recording: recording)
                 }
                 .swipeActions(allowsFullSwipe: false) {
-                    Button("Delete") { deleting = recording }
+                    Button("Delete") {
+                        deletionText = name(of: recording) + "\n" + recording.deletionText
+                        deleting = recording
+                    }
                         .tint(.red)
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparatorTint(theme.surface)
             }
+            // With the largest letters the card takes the whole screen and hides what was just recorded.
+            if typeSize.isAccessibilitySize { modelCard }
             if filtered.isEmpty {
                 Text("Nothing found")
                     .font(theme.font(.body))
@@ -142,6 +152,22 @@ struct RecordingsListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+    }
+
+    @ViewBuilder
+    private var modelCard: some View {
+        if SpeechModelCard.isNeeded(engine), search.isEmpty {
+            SpeechModelCard()
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        }
+    }
+
+    /// "23 Dec, 02:25 · Tomorrow at ten…"
+    private func name(of recording: Recording) -> String {
+        let date = recording.createdAt.formatted(date: .abbreviated, time: .shortened)
+        let text = recording.transcript
+        return text.isEmpty ? date + " · " + recording.duration.clockString : date + " · " + text.prefix(40) + (text.count > 40 ? "…" : "")
     }
 
     /// Scrolls when the letters are large.
@@ -202,17 +228,37 @@ struct RecordingsListView: View {
     /// A widget, the Action button or Siri asked to record: go to the list and start.
     private func startRequestedRecording() async {
         guard request.isPending, scenePhase == .active else { return }
-        if showSettings || !path.isEmpty || request.isSheetOpen {
+        guard !showRecorder else {
+            request.isPending = false
+            return
+        }
+        if showSettings || !path.isEmpty || request.isSheetOpen || Self.covering != nil {
             showSettings = false
+            deleting = nil
+            recorder.permissionDenied = false
+            recorder.couldNotStart = false
+            recorder.wasTooShort = false
             path = NavigationPath()
             // The recorder cannot be presented until the closing screen is gone.
             try? await Task.sleep(for: .milliseconds(700))
+            if let covering = Self.covering {
+                // The share sheet and the like close only this way.
+                covering.dismiss(animated: false)
+                try? await Task.sleep(for: .milliseconds(300))
+            }
         }
         // Not tied to this task: clearing the request cancels it.
         Task {
             await startRecording()
         }
         request.isPending = false
+    }
+
+    /// Whatever lies over the app right now: a question, a sheet, "Share".
+    private static var covering: UIViewController? {
+        UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController?.presentedViewController }
+            .first
     }
 
     private func finishRecording() {
@@ -295,12 +341,20 @@ private struct RecordingRow: View {
             .font(theme.font(.footnote))
             .foregroundStyle(theme.textSecondary)
 
+            // The old text stays while a new one is being made.
+            if !recording.transcript.isEmpty {
+                Text(recording.transcript)
+                    .font(theme.font(.body))
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(3)
+            }
             switch recording.status {
             case .done:
-                Text(recording.transcript.isEmpty ? String(localized: "No speech found") : recording.transcript)
-                    .font(theme.font(.body))
-                    .foregroundStyle(recording.transcript.isEmpty ? theme.textSecondary : theme.textPrimary)
-                    .lineLimit(3)
+                if recording.transcript.isEmpty {
+                    Text("No speech found")
+                        .font(theme.font(.body))
+                        .foregroundStyle(theme.textSecondary)
+                }
             case .transcribing:
                 Label(engine.transcribingText, systemImage: "waveform")
                     .font(theme.font(.body))

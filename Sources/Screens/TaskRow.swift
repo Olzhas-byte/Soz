@@ -21,7 +21,11 @@ struct TaskRow: View {
                 Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(task.isDone ? theme.accent : theme.textSecondary)
+                    .padding(12)
+                    .contentShape(Rectangle())
             }
+            // Easy to hit with a thumb, at the same place on the screen.
+            .padding(-12)
             .accessibilityLabel(Text(task.isDone ? String(localized: "Mark as not done") : String(localized: "Mark as done")))
 
             Button(action: onEdit) {
@@ -58,7 +62,10 @@ struct TaskRow: View {
                 Image(systemName: task.list.icon)
                     .foregroundStyle(theme.textSecondary)
                     .frame(width: 32, height: 24)
+                    .padding(10)
+                    .contentShape(Rectangle())
             }
+            .padding(-10)
             .accessibilityLabel(Text("List") + Text(verbatim: ": " + task.list.title))
         }
         // Several buttons in one list row work separately only with an explicit style.
@@ -112,11 +119,7 @@ struct TaskEditView: View {
                     }
                 }
                 Section {
-                    Button("Delete task", role: .destructive) {
-                        context.delete(task)
-                        try? context.save()
-                        dismiss()
-                    }
+                    Button("Delete task", role: .destructive) { delete() }
                 }
             }
             .scrollContentBackground(.hidden)
@@ -134,6 +137,7 @@ struct TaskEditView: View {
                 }
             }
         }
+        .interactiveDismissDisabled(isChanged)
         // The widget or the Action button asks for the recorder: keep the changes and make room.
         .onChange(of: request.isPending) { _, isPending in
             guard isPending else { return }
@@ -151,6 +155,23 @@ struct TaskEditView: View {
             hasDay = task.due != nil
             hasTime = task.dueHasTime
             due = task.due ?? Date()
+        }
+    }
+
+    private var isChanged: Bool {
+        title != task.title || list != task.list || hasDay != (task.due != nil)
+            || (hasDay && (due != task.due || hasTime != task.dueHasTime))
+    }
+
+    /// After the screen has closed: until then it still shows the task.
+    private func delete() {
+        let task = self.task
+        let context = self.context
+        dismiss()
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            context.delete(task)
+            try? context.save()
         }
     }
 

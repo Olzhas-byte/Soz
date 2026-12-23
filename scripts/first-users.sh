@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs on a macOS runner: one newcomer walks through the app in the simulator and photographs each step.
-# Usage: first-users.sh <testImpatient|testSkeptic|testSmallPhoneSlowNetwork|testBreaker|testLargeText|testLong> <output folder>
+# Usage: first-users.sh <testImpatient|testSkeptic|testSmallPhoneSlowNetwork|testBreaker|testLargeText|testLong|testSmallMemory> <output folder>
 set -euo pipefail
 test="$1"
 mkdir -p "$2"
@@ -14,7 +14,7 @@ xcodegen generate --quiet
 runtime="$(xcrun simctl list runtimes available -j | plutil -extract runtimes json -o - - | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-26[0-9-]*' | sort -V | tail -1)"
 # The third-generation SE is the narrowest iPhone on this iOS: 375 points.
 type="iPhone 17"
-[ "$test" = testSmallPhoneSlowNetwork ] && type="iPhone SE (3rd generation)"
+[[ "$test" = testSmallPhoneSlowNetwork || "$test" = testSmallMemory ]] && type="iPhone SE (3rd generation)"
 device="$(xcrun simctl create newcomer "$type" "$runtime")"
 echo "$type $runtime $device"
 xcrun simctl boot "$device"

@@ -17,6 +17,9 @@ final class AudioRecorder: ObservableObject {
     @Published var couldNotStart = false
     @Published var wasTooShort = false
     private(set) var isOutOfSpace = false
+    /// The call is over, but iOS has not given the microphone back yet.
+    private var isWaitingForMicrophone = false
+    private var lastAttempt = Date.distantPast
 
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
@@ -35,8 +38,10 @@ final class AudioRecorder: ObservableObject {
                 Task { @MainActor in
                     guard let self, self.isRecording else { return }
                     if hasBegun {
+                        self.isWaitingForMicrophone = false
                         self.isInterrupted = true
                     } else {
+                        self.isWaitingForMicrophone = true
                         self.resume()
                     }
                 }
@@ -58,12 +63,14 @@ final class AudioRecorder: ObservableObject {
     /// Goes on in the same file. Fails while a call still holds the microphone; then `isInterrupted` stays.
     func resume() {
         guard isRecording, isInterrupted, let recorder else { return }
+        lastAttempt = Date()
         do {
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             return
         }
         if recorder.record() {
+            isWaitingForMicrophone = false
             isInterrupted = false
         }
     }
@@ -221,13 +228,19 @@ final class AudioRecorder: ObservableObject {
         fileName = nil
         isRecording = false
         isInterrupted = false
+        isWaitingForMicrophone = false
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
     }
 
     private func tick() {
         guard let recorder else { return }
         guard recorder.isRecording else {
+            if isInterrupted {
+                if isWaitingForMicrophone, Date().timeIntervalSince(lastAttempt) > 3 { resume() }
+                return
+            }
             // Stopped by iOS without a word, for example when the storage is full.
+            isOutOfSpace = (try? ModelDownloader.checkSpace(for: 5_000_000, reserve: 0)) == nil
             isInterrupted = true
             return
         }

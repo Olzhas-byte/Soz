@@ -10,9 +10,9 @@ struct TasksListView: View {
     @EnvironmentObject private var queue: WorkQueue
     @EnvironmentObject private var speech: SpeechEngine
     @Query(sort: \TaskItem.createdAt, order: .reverse) private var tasks: [TaskItem]
-    @Query(filter: #Predicate<Recording> { $0.taskStatusRaw == "waiting" || $0.taskStatusRaw == "working" || $0.statusRaw == "transcribing" })
-    private var inProgress: [Recording]
-    @Query(filter: #Predicate<Recording> { $0.taskStatusRaw == "none" && $0.statusRaw == "done" })
+    @Query(filter: #Predicate<Recording> { $0.taskStatusRaw == "waiting" || $0.taskStatusRaw == "working" || $0.statusRaw == "transcribing" || $0.statusRaw == "waiting" })
+    private var unfinished: [Recording]
+    @Query(filter: #Predicate<Recording> { ($0.taskStatusRaw == "none" || $0.taskStatusRaw == "failed") && $0.statusRaw == "done" })
     private var older: [Recording]
     @Query(sort: \Recording.createdAt, order: .reverse) private var recordings: [Recording]
 
@@ -20,6 +20,11 @@ struct TasksListView: View {
 
     @State private var editing: TaskItem?
     @State private var showDone = false
+
+    /// Without the speech model a new recording waits for a tap, not for its turn.
+    private var inProgress: [Recording] {
+        unfinished.filter { $0.status != .waiting || speech.installedModel != nil }
+    }
 
     private var filtered: [TaskItem] {
         let query = search.trimmingCharacters(in: .whitespaces)
@@ -61,6 +66,10 @@ struct TasksListView: View {
                 Text("No tasks in the last recording.")
                     .font(theme.font(.footnote))
                     .foregroundStyle(theme.textSecondary)
+            } else if last.status == .failed {
+                Text("The last recording could not be transcribed.")
+                    .font(theme.font(.footnote))
+                    .foregroundStyle(theme.accent)
             } else if last.taskStatus == .failed {
                 Button {
                     queue.findTasks(in: last, context: context)
@@ -98,7 +107,7 @@ struct TasksListView: View {
             if engine.isInstalled, !inProgress.isEmpty {
                 HStack(spacing: 12) {
                     ProgressView()
-                    Text("Looking for tasks…")
+                    Text(engine.workingText)
                         .foregroundStyle(theme.textSecondary)
                 }
                 .font(theme.font(.body))
@@ -108,6 +117,13 @@ struct TasksListView: View {
             lastResult
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+            if filtered.contains(where: { !$0.isDone && $0.due != nil }) {
+                Text("Soz shows the date but does not send reminders yet.")
+                    .font(theme.font(.footnote))
+                    .foregroundStyle(theme.textSecondary)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             if filtered.isEmpty, !search.isEmpty {
                 Text("Nothing found")
                     .font(theme.font(.body))
@@ -195,7 +211,9 @@ struct TasksListView: View {
                     .foregroundStyle(theme.textSecondary)
                 Text("No tasks yet")
                     .font(theme.font(.title3, weight: .semibold))
-                Text("Say what you have to do, for example: “Tomorrow at ten call Tim and buy milk.”")
+                Text(!engine.isInstalled && speech.installedModel != nil && !WorkQueue.unsearched(in: older).isEmpty
+                    ? "Download the model below, and Soz will find the tasks in what you have already said."
+                    : "Say what you have to do, for example: “Tomorrow at ten call Tim and buy milk.”")
                     .font(theme.font(.body))
                     .foregroundStyle(theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -237,12 +255,9 @@ struct TaskModelCard: View {
                         .font(theme.font(.footnote))
                         .foregroundStyle(theme.accent)
                 }
-                Button {
+                DownloadButton(title: engine.downloadText, size: TaskModel.sizeText) {
                     Task { await engine.install() }
-                } label: {
-                    Text(String(localized: "Download") + " · " + TaskModel.sizeText)
                 }
-                .buttonStyle(.factoryPrimary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

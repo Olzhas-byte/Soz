@@ -31,7 +31,9 @@ struct RecorderView: View {
 
             if recorder.isInterrupted {
                 VStack(spacing: 12) {
-                    Text("Recording is paused: the microphone is busy or there is no free space. What you said is saved.")
+                    Text(recorder.isOutOfSpace
+                        ? "Recording is paused: there is no free space on this iPhone. What you said is saved."
+                        : "Recording is paused: the microphone is busy. What you said is saved.")
                         .font(theme.font(.body))
                         .foregroundStyle(theme.textSecondary)
                         .multilineTextAlignment(.center)
@@ -53,8 +55,8 @@ struct RecorderView: View {
             .accessibilityLabel(Text("Stop"))
 
             Button {
-                // A few seconds are easy to say again, a whole meeting is not.
-                if recorder.elapsed < 10 {
+                // A slip of the finger next to "Stop" must not cost what was said.
+                if recorder.elapsed < 3 {
                     onCancel()
                 } else {
                     confirmCancel = true

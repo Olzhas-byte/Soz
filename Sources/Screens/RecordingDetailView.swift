@@ -16,6 +16,7 @@ struct RecordingDetailView: View {
 
     @StateObject private var player = AudioPlayer()
     @State private var confirmDelete = false
+    @State private var confirmRetranscribe = false
     @State private var didCopy = false
     @State private var editing: TaskItem?
 
@@ -45,7 +46,7 @@ struct RecordingDetailView: View {
                         Label("Share audio", systemImage: "waveform")
                     }
                     Button {
-                        retranscribe()
+                        if recording.transcript.isEmpty { retranscribe() } else { confirmRetranscribe = true }
                     } label: {
                         Label("Transcribe again", systemImage: "arrow.clockwise")
                     }
@@ -65,7 +66,13 @@ struct RecordingDetailView: View {
                 delete()
             }
         } message: {
-            if !recording.tasks.isEmpty { Text("Tasks found in it will stay.") }
+            Text(recording.deletionText)
+        }
+        .alert("Transcribe again?", isPresented: $confirmRetranscribe) {
+            Button("Transcribe again") { retranscribe() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The new text will replace this one.")
         }
         .sheet(item: $editing) { task in
             TaskEditView(task: task)
@@ -191,7 +198,7 @@ struct RecordingDetailView: View {
             case .waiting, .working:
                 HStack(spacing: 12) {
                     ProgressView()
-                    Text("Looking for tasks…")
+                    Text(tasks.workingText)
                         .foregroundStyle(theme.textSecondary)
                 }
                 .font(theme.font(.body))
@@ -214,6 +221,8 @@ struct RecordingDetailView: View {
     }
 
     private func retranscribe() {
+        // After a failure goes on from where it stopped.
+        if recording.status != .failed { engine.forgetPart(of: recording) }
         recording.status = .waiting
         try? context.save()
         Task {
@@ -223,9 +232,15 @@ struct RecordingDetailView: View {
 
     private func delete() {
         player.stop()
-        try? FileManager.default.removeItem(at: recording.fileURL)
-        context.delete(recording)
-        try? context.save()
+        let recording = self.recording
+        let context = self.context
         dismiss()
+        // After the screen has closed: until then it still shows the recording.
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            try? FileManager.default.removeItem(at: recording.fileURL)
+            context.delete(recording)
+            try? context.save()
+        }
     }
 }

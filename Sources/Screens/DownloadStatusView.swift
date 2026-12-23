@@ -7,8 +7,7 @@ struct DownloadStatusView: View {
 
     let fraction: Double
     let bytes: Int64
-    /// Nil when this download can neither be stopped nor go on without the app.
-    let onCancel: (() -> Void)?
+    let onCancel: () -> Void
 
     private struct Sample {
         let date: Date
@@ -27,11 +26,12 @@ struct DownloadStatusView: View {
                     .foregroundStyle(theme.textPrimary)
                 Text(details(at: timeline.date))
                     .foregroundStyle(theme.textSecondary)
-                if let onCancel {
-                    Button("Stop the download", action: onCancel)
+                Button(action: onCancel) {
+                    Text("Stop the download")
                         .foregroundStyle(theme.textSecondary)
                         .underline()
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
             }
             .font(theme.font(.footnote))
@@ -53,13 +53,9 @@ struct DownloadStatusView: View {
     private func details(at date: Date) -> String {
         guard let last = samples.last else { return " " }
         if date.timeIntervalSince(last.date) > 15 {
-            return onCancel == nil
-                ? String(localized: "The connection is slow or lost.")
-                : String(localized: "The connection is slow or lost. The download will go on by itself.")
+            return String(localized: "The connection is slow or lost. The download will go on by itself.")
         }
-        let leave = onCancel == nil
-            ? String(localized: "Keep Soz open.")
-            : String(localized: "You can leave Soz, the download will go on.")
+        let leave = String(localized: "You can leave Soz, the download will go on.")
         guard let first = samples.first, last.date.timeIntervalSince(first.date) > 3, last.fraction > first.fraction else {
             return leave
         }

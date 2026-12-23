@@ -48,10 +48,10 @@ final class WorkQueue: ObservableObject {
         } while runAgain
     }
 
-    /// Recordings with text where nobody has looked for tasks yet, newest first.
+    /// Recordings with text where nobody has looked for tasks yet, or the search did not work out. Newest first.
     static func unsearched(in recordings: [Recording]) -> [Recording] {
         recordings
-            .filter { $0.status == .done && $0.taskStatus == .none && !$0.transcript.isEmpty }
+            .filter { $0.status == .done && ($0.taskStatus == .none || $0.taskStatus == .failed) && !$0.transcript.isEmpty }
             .sorted { $0.createdAt > $1.createdAt }
     }
 

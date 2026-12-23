@@ -25,12 +25,13 @@ enum TaskModel {
         return folder.appendingPathComponent(name + ".gguf")
     }
 
+    static var file: ModelFile {
+        ModelFile(url: url, destination: location, bytes: bytes, sha256: sha256)
+    }
+
     static func download(onProgress: @escaping @Sendable (Double) -> Void) async throws {
-        try await ModelDownloader.tasks.download(from: url, to: location, expectedBytes: bytes, onProgress: onProgress)
-        guard try ModelDownloader.sha256(of: location) == sha256 else {
-            try? FileManager.default.removeItem(at: location)
-            throw ModelDownloader.Failure.corrupted
-        }
+        try await ModelDownloader.tasks.download(file, onProgress: onProgress)
+        try ModelDownloader.verify(file)
     }
 }
 

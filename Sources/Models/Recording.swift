@@ -43,6 +43,12 @@ final class Recording {
         Recording.directory.appendingPathComponent(fileName)
     }
 
+    /// What the question about deleting says.
+    var deletionText: String {
+        String(localized: "The sound and the text will be deleted for good.")
+            + (tasks.isEmpty ? "" : " " + String(localized: "Tasks found in it will stay."))
+    }
+
     /// Folder with all audio files; created on first use.
     static var directory: URL {
         let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
