@@ -83,3 +83,5 @@ grep nsurlsessiond "$out/app.log" | tail -15 || true
 for file in "$out"/*.png; do sips -Z 1100 "$file" >/dev/null; done
 cat "$out/log.txt"
 ls "$out" | wc -l
+# A failed walk must look failed.
+exit "$status"

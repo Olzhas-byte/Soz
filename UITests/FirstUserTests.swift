@@ -54,7 +54,7 @@ final class FirstUserTests: XCTestCase {
         back()
         tap("Задачи")
         sleep(1)
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'смету'")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Отправить договор'")).firstMatch.tap()
         sleep(1)
         shot("task-edit")
     }
@@ -449,7 +449,7 @@ final class FirstUserTests: XCTestCase {
     /// The system question about the microphone, when there is one.
     private func answer(allow: Bool) {
         let alert = system.alerts.firstMatch
-        guard alert.waitForExistence(timeout: asked ? 1 : 15) else { return }
+        guard alert.waitForExistence(timeout: asked ? 1 : 60) else { return }
         asked = true
         sleep(1)
         shot("microphone-question", of: XCUIScreen.main)
@@ -490,7 +490,7 @@ final class FirstUserTests: XCTestCase {
 
     private func waitForTask() {
         let began = Date()
-        let task = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'Подготовить смету'")).firstMatch
+        let task = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Подготовить смету'")).firstMatch
         XCTAssertTrue(task.waitForExistence(timeout: 60), "no tasks")
         note("TASKS in \(Int(Date().timeIntervalSince(began)))s")
     }
