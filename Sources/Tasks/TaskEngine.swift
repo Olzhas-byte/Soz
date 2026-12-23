@@ -74,6 +74,7 @@ final class TaskEngine: ObservableObject {
     func findPending(in context: ModelContext, shouldPause: () -> Bool) async {
         guard isEnabled, !isWorking else { return }
         isWorking = true
+        problem = nil
         // A few more seconds to get the answer when the phone is put away right after talking.
         let extraTime = UIApplication.shared.beginBackgroundTask(withName: "tasks")
         defer {
@@ -96,7 +97,6 @@ final class TaskEngine: ObservableObject {
             case _ where !isEnabled:
                 recording.taskStatus = .none
             case .success(let drafts):
-                problem = nil
                 replaceTasks(of: recording, with: drafts, in: context)
                 recording.taskStatus = .done
                 Analytics.shared.track("tasks_found")
@@ -109,7 +109,6 @@ final class TaskEngine: ObservableObject {
                     problem = error
                     return
                 }
-                problem = nil
                 recording.taskStatus = .failed
             }
             try? context.save()

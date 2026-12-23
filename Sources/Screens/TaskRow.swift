@@ -119,7 +119,7 @@ struct TaskEditView: View {
                         if hasTime {
                             DatePicker("Time", selection: $due, displayedComponents: .hourAndMinute)
                             if TaskReminders.hasAlarms {
-                                Toggle("Alarm", isOn: Binding(get: { isAlarm }, set: setAlarm))
+                                Toggle("Alarm", isOn: Binding(get: { isAlarm && reminders.enabled.contains(.alarms) }, set: setAlarm))
                                     .modifier(PermissionAlert(isPresented: $isDenied))
                             }
                         }
@@ -171,7 +171,7 @@ struct TaskEditView: View {
             hasDay = task.due != nil
             hasTime = task.dueHasTime
             due = task.due ?? Date()
-            isAlarm = task.isAlarm && (!TaskReminders.hasAlarms || reminders.enabled.contains(.alarms))
+            isAlarm = task.isAlarm
         }
     }
 
