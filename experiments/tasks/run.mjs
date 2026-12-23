@@ -97,14 +97,14 @@ for (const item of cases) {
   const result = score(item.tasks, got);
   if (failure) { result.errors.push(failure); result.hard += 1; }
   results.push({ id: item.id, text: item.text, got, seconds: (Date.now() - started) / 1000, tokens: usage.completion_tokens, speed: timings.predicted_per_second, expected: item.tasks.length, ...result, failure, raw });
-  if (/^errand/.test(item.id)) console.log("     model: " + raw);
+  if (/^(errand|last)/.test(item.id)) console.log("     model: " + raw);
   console.log(`${result.hard ? "FAIL" : result.errors.length ? "list" : "ok  "} ${item.id} ${got.map((t) => `[${t.title} | ${t.when} | ${t.list}]`).join(" ")} ${result.errors.length ? "=> " + result.errors.join("; ") : ""}`);
 }
 const memory = Number(/VmHWM:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))[1]) / 1000;
 const group = (prefix) => results.filter((r) => prefix.test(r.id));
 const passed = (items) => `${items.filter((r) => !r.hard).length}/${items.length}`;
 const ru = group(/^ru/);
-const summary = { label, language, ru: passed(ru), fresh: passed(group(/^new/)), found: `${results.filter((r) => /^(ru|new)/.test(r.id) && !r.errors.some((e) => /^(missed|extra)/.test(e))).length}/${group(/^(ru|new)/).length}`, other: passed(group(/^(mix|kk)/)), english: passed(group(/^en\d/)), errands: passed(group(/^errand/)),
+const summary = { label, language, ru: passed(ru), fresh: passed(group(/^new/)), found: `${results.filter((r) => /^(ru|new)/.test(r.id) && !r.errors.some((e) => /^(missed|extra)/.test(e))).length}/${group(/^(ru|new)/).length}`, other: passed(group(/^(mix|kk)/)), english: passed(group(/^en\d/)), errands: passed(group(/^errand/)), last: passed(group(/^last/)),
   lists: `${ru.reduce((n, r) => n + r.lists, 0)}/${ru.reduce((n, r) => n + r.expected, 0)}`,
   secondsPerPhrase: +(results.reduce((n, r) => n + r.seconds, 0) / results.length).toFixed(1), memoryMB: Math.round(memory) };
 console.log("SUMMARY " + JSON.stringify(summary));

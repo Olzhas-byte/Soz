@@ -169,13 +169,15 @@ enum TaskRules {
             let raw = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !raw.isEmpty else { return nil }
             // A quote that is not in the note was made up; then only the title can be trusted.
-            let isQuote = !item.source.isEmpty && plain(note).contains(plain(item.source))
+            let isQuote = isSaid(item.source, in: note)
+            if isQuote, isOver(item.source) { return nil }
             let time = (isQuote ? finder.find(in: item.source) : nil) ?? finder.find(in: raw)
             let isOwnWords = sharesWords(raw, with: note)
             guard isOwnWords || isQuote else { return nil }
             // A word the speaker never said was invented or translated ("записаться" for "зайти"): use the quote.
             let quote = withoutLead(TimeFinder.removingTime(from: item.source))
-            let usesQuote = isQuote && (!isOwnWords || (hasInventedWords(raw, note: note) && quote.split(separator: " ").count <= 12))
+            let isShort = quote.split(separator: " ").count <= 12
+            let usesQuote = isQuote && (!isOwnWords || (isShort && (hasInventedWords(raw, note: note) || losesName(raw, quote: quote, note: note))))
             var title = usesQuote ? quote : withoutLead(TimeFinder.removingTime(from: raw))
             title = title.prefix(1).uppercased() + title.dropFirst()
             guard seen.insert(plain(title)).inserted else { return nil }
@@ -216,6 +218,30 @@ enum TaskRules {
     private static func sharesWords(_ title: String, with note: String) -> Bool {
         let words = stems(title)
         return words.isEmpty || !words.isDisjoint(with: stems(note))
+    }
+
+    /// The model may change the order of the words, but not the words.
+    private static func isSaid(_ source: String, in note: String) -> Bool {
+        func words(_ text: String) -> Set<String> {
+            Set(text.lowercased().replacingOccurrences(of: "ё", with: "е").split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        }
+        guard !plain(source).isEmpty else { return false }
+        return plain(note).contains(plain(source)) || words(source).isSubset(of: words(note))
+    }
+
+    /// "Созвон был в десять", "вчера отправил смету": told, not planned. "Надо было позвонить" may still be planned.
+    private static func isOver(_ source: String) -> Bool {
+        matches("(?:был[аои]?|вчера|позавчера)(?!\\p{L})", source) && !matches("\\p{L}+(?:ть|ти|чь|ться|тись)(?!\\p{L})", source)
+    }
+
+    /// "Данияру скинуть пятьдесят тысяч" without Данияр is a useless task.
+    private static func losesName(_ title: String, quote: String, note: String) -> Bool {
+        let known = stems(title)
+        return quote.split { !$0.isLetter }.contains { word in
+            guard word.count >= 3, word.first?.isUppercase == true, stems(String(word)).isDisjoint(with: known) else { return false }
+            // The first word of a sentence has a capital letter anyway.
+            return note.range(of: "(?:^|[.!?…]\\s*)\(word)", options: .regularExpression) == nil
+        }
     }
 
     /// "Buy" is a fair guess for "we are out of milk", the rest is not.

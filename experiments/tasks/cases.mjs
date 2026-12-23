@@ -82,6 +82,22 @@ export const cases = [
   { id: "errand08", text: "Напомни завтра с утра забрать куртку из ремонта.", tasks: [{ t: /куртк/, w: /завтра с утра/, c: ["personal", "home", "other"] }] },
   { id: "errand09", text: "Вечером к маме заехать, отдать ей ключи.", tasks: [{ t: /мам.*ключ/, w: /вечер/, c: ["personal", "home"] }] },
   { id: "errand10", text: "Нужно подойти в школу, поговорить с учительницей.", tasks: [{ t: /школ|учитель/, c: ["personal", "study", "other"] }] },
+  // Written after the rules for errands and quotes were finished; never used to change them.
+  { id: "last01", text: "Завтра в одиннадцать напомни позвонить мастеру по холодильнику.", tasks: [{ t: /мастер/, w: /завтра.*одиннадцать/, c: ["home", "personal"] }] },
+  { id: "last02", text: "По дороге домой заскочить в пекарню, взять два багета и заправиться.", tasks: [{ t: /пекарн.*багет/, c: ["shopping", "personal", "home"] }, { t: /заправ/, c: ["personal", "home", "other"] }] },
+  { id: "last03", text: "Попросить Сашу в четверг забрать заказ, а мне самому доделать презентацию к пятнице.", tasks: [
+    { t: /саш.*заказ|заказ.*саш/, w: /четверг/, c: ["personal", "shopping", "work", "home", "other"] }, { t: /презентац/, w: /пятниц/, c: ["work"] }] },
+  { id: "last04", text: "С утра отвезти ребёнка в поликлинику, потом поехать в офис.", tasks: [
+    { t: /поликлиник/, w: /с утра/, c: ["health", "personal"] }, { t: /офис/, c: ["work", "personal"] }] },
+  { id: "last05", text: "Съездили вчера на дачу, забрали старый диван, очень устали.", tasks: [] },
+  { id: "last06", text: "Каждый вторник проверять запасы воды в офисе.", tasks: [{ t: /вод/, w: /каждый вторник/, c: ["work", "home", "other", "personal"] }] },
+  { id: "last07", text: "Заехать к родителям в субботу, а в воскресенье сходить в баню.", tasks: [
+    { t: /родител/, w: /суббот/, c: ["personal"] }, { t: /бан/, w: /воскресен/, c: ["personal", "health", "other"] }] },
+  { id: "last08", text: "Надо бы зайти в МФЦ получить справку, вернуть Асель книгу и записаться на стрижку.", tasks: [
+    { t: /мфц.*справк/, w: null, c: ["personal", "other", "home", "work"] }, { t: /книг/, c: ["personal"] }, { t: /стрижк/, c: ["personal", "health", "other"] }] },
+  { id: "last09", text: "Ертең сағат онға дәрігерге баруды еске салшы.", tasks: [{ t: /дәрігер/, w: /ертең/, c: ["health"] }] },
+  { id: "last10", text: "Так, в магазин сходить, хлеб взять и молоко, и ещё Марату написать насчёт пятницы.", tasks: [
+    { t: /магазин.*хлеб.*молок|хлеб.*молок/, c: ["shopping"] }, { t: /марат/, c: ["personal", "work"] }] },
   { id: "en1", text: "Call Tim tomorrow at ten, buy milk and send the report by Friday.", tasks: [
     { t: /tim/, w: /tomorrow at ten/, c: ["work", "personal"] }, { t: /milk/, w: null, c: ["shopping"] }, { t: /report/, w: /by friday/, c: ["work", "study"] }] },
   { id: "en2", text: "What a lovely day, I finally slept well and took a long walk.", tasks: [] },
