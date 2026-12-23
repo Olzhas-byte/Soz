@@ -56,7 +56,7 @@ final class TaskEngine: ObservableObject {
             state = .idle
             Analytics.shared.track("task_model_installed")
         } catch {
-            log.error("task model download failed: \(error.localizedDescription)")
+            log.error("task model download failed: \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)")
             state = error is CancellationError ? .idle : .failed(ModelDownloader.message(for: error))
         }
     }

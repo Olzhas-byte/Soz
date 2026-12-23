@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import FactoryCore
 
 /// Downloads one large file with progress. iOS does the work, so it goes on while Soz is in the background,
 /// waits when the connection is lost and continues from the same place after a stop.
@@ -24,6 +25,7 @@ final class ModelDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Se
     }
 
     private let id: String
+    private let log = FactoryCore.Log(category: "download")
     private let lock = NSLock()
     private var job: Job?
 
@@ -173,6 +175,7 @@ final class ModelDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Se
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let error else { return }
+        log.error("\(id): \(error as NSError)")
         if let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
             try? data.write(to: resumeFile)
         }

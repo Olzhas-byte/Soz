@@ -191,7 +191,7 @@ final class SpeechEngine: ObservableObject {
             Self.removeModels(except: [model])
             Analytics.shared.track("model_installed", properties: ["model": model.rawValue])
         } catch {
-            log.error("install failed: \(error.localizedDescription)")
+            log.error("install failed: \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)")
             let isCancelled = error is CancellationError
             // Back to the previous model, if there was one.
             state = .idle

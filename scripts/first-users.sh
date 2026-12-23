@@ -39,7 +39,8 @@ afconvert -f adts -d aac@16000 -c 1 "$out/voice.aiff" "$out/voice.aac"
 rm "$out/voice.aiff"
 
 xcodebuild build-for-testing -project Soz.xcodeproj -scheme SozUITests -destination "id=$device" \
-  -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO -quiet
+  -derivedDataPath "$derived" CODE_SIGN_IDENTITY=- -quiet
+codesign -d --entitlements - "$derived/Build/Products/Debug-iphonesimulator/Soz.app" 2>&1 | head -20 || true
 
 # The test asks for a network state by writing a word into this file.
 control="$out/control"
@@ -73,6 +74,11 @@ TEST_RUNNER_SHOTS="$out" TEST_RUNNER_CONTROL="$control" TEST_RUNNER_VOICE="$out/
   xcodebuild test-without-building -project Soz.xcodeproj -scheme SozUITests -destination "id=$device" \
   -derivedDataPath "$derived" -test-timeouts-enabled YES -default-test-execution-time-allowance 1500 -only-testing:"SozUITests/FirstUserTests/$test" 2>&1 | grep -E "error:|failed|passed|CONTROL|crash" || status=$?
 rm -f "$out/voice.aac" "$control"
+# What the app itself wrote, and the system about its downloads.
+xcrun simctl spawn "$device" log show --last 40m --style compact \
+  --predicate 'subsystem == "com.olzhasbyte.soz" OR (process == "nsurlsessiond" AND (messageType == error OR messageType == fault))' 2>/dev/null | tail -300 > "$out/app.log" || true
+grep -v nsurlsessiond "$out/app.log" | tail -40 || true
+grep nsurlsessiond "$out/app.log" | tail -15 || true
 # Smaller pictures: they are for reading, not for the store.
 for file in "$out"/*.png; do sips -Z 1100 "$file" >/dev/null; done
 cat "$out/log.txt"

@@ -329,6 +329,8 @@ final class FirstUserTests: XCTestCase {
         }
         taps += 1
         note("TAP \(taps) \(name)")
+        // Large letters push things off the screen; a person would scroll.
+        for _ in 0..<8 where !query.allElementsBoundByIndex.contains(where: \.isHittable) { app.swipeUp(velocity: .slow) }
         let element = query.allElementsBoundByIndex.last { $0.isHittable } ?? query.firstMatch
         if element.isHittable {
             element.tap()
@@ -366,7 +368,9 @@ final class FirstUserTests: XCTestCase {
 
     private func waitForModel() {
         let began = Date()
-        XCTAssertTrue(button("Записать").waitForExistence(timeout: 600), "no home screen")
+        let failure = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Не удалось скачать'")).firstMatch
+        for _ in 0..<120 where !button("Записать").exists && !failure.exists { sleep(5) }
+        XCTAssertTrue(button("Записать").exists, "no home screen")
         note("MODEL READY in \(Int(Date().timeIntervalSince(began)))s")
     }
 
