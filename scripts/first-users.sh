@@ -75,8 +75,8 @@ TEST_RUNNER_SHOTS="$out" TEST_RUNNER_CONTROL="$control" TEST_RUNNER_VOICE="$out/
   -derivedDataPath "$derived" -test-timeouts-enabled YES -default-test-execution-time-allowance 1500 -only-testing:"SozUITests/FirstUserTests/$test" 2>&1 | grep -E "error:|failed|passed|CONTROL|crash" || status=$?
 rm -f "$out/voice.aac" "$control"
 # What the app itself wrote, and the system about its downloads.
-xcrun simctl spawn "$device" log show --last 40m --style compact \
-  --predicate 'subsystem == "com.olzhasbyte.soz" OR (process == "nsurlsessiond" AND (messageType == error OR messageType == fault))' 2>/dev/null | tail -300 > "$out/app.log" || true
+xcrun simctl spawn "$device" log show --last 40m --info --style compact \
+  --predicate 'subsystem == "com.olzhasbyte.soz" OR eventMessage CONTAINS "RecordingAudioIntent" OR eventMessage CONTAINS "StopRecordingIntent" OR (process == "nsurlsessiond" AND (messageType == error OR messageType == fault))' 2>/dev/null | tail -300 > "$out/app.log" || true
 grep -v nsurlsessiond "$out/app.log" | tail -40 || true
 grep nsurlsessiond "$out/app.log" | tail -15 || true
 # Smaller pictures: they are for reading, not for the store.

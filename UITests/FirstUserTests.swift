@@ -332,8 +332,16 @@ final class FirstUserTests: XCTestCase {
         lock()
         shot("locked-paused", of: XCUIScreen.main)
         pressOnLockScreen("Продолжить")
-        sleep(3)
+        let goOn = system.buttons["Продолжить"].firstMatch
+        if !goOn.waitForNonExistence(timeout: 12) {
+            // The first tap may only light the screen up.
+            note("STILL PAUSED after the first tap")
+            shot("locked-still-paused", of: XCUIScreen.main)
+            pressOnLockScreen("Продолжить")
+        }
+        XCTAssertTrue(goOn.waitForNonExistence(timeout: 12), "still paused after Go on")
         shot("locked-recording", of: XCUIScreen.main)
+        sleep(4)
         pressOnLockScreen("Остановить")
         sleep(3)
         shot("locked-stopped", of: XCUIScreen.main)

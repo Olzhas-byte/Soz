@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import UIKit
+import FactoryCore
 
 /// Records the microphone into a file in `Recording.directory`.
 /// The file is .aac, because it can be read even if the app is closed in the middle; an .m4a cannot
@@ -33,6 +34,7 @@ final class AudioRecorder: ObservableObject {
     private var startDate = Date()
     private var observers: [NSObjectProtocol] = []
     private let banner = RecordingBanner()
+    private let log = FactoryCore.Log(category: "recorder")
     /// Some seconds after the microphone is gone: enough to go on by itself when a call is declined.
     private var extraTime = UIBackgroundTaskIdentifier.invalid
 
@@ -72,6 +74,7 @@ final class AudioRecorder: ObservableObject {
     /// "Go on" on the Lock Screen. When iOS keeps the microphone, the banner says what to do.
     func resumeFromLockScreen() async {
         resume()
+        log.info("go on from the Lock Screen: \(isInterrupted ? "the microphone is busy" : "recording")")
         if isRecording, isInterrupted { banner.show(isOutOfSpace ? .noSpace : .stillBusy, elapsed: elapsed) }
         await banner.settle()
     }
