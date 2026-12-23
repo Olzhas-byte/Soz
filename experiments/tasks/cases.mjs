@@ -82,6 +82,17 @@ export const cases = [
   { id: "errand08", text: "Напомни завтра с утра забрать куртку из ремонта.", tasks: [{ t: /куртк/, w: /завтра с утра/, c: ["personal", "home", "other"] }] },
   { id: "errand09", text: "Вечером к маме заехать, отдать ей ключи.", tasks: [{ t: /мам.*ключ/, w: /вечер/, c: ["personal", "home"] }] },
   { id: "errand10", text: "Нужно подойти в школу, поговорить с учительницей.", tasks: [{ t: /школ|учитель/, c: ["personal", "study", "other"] }] },
+  // One meeting or visit is one task; other things joined by "and" still are not.
+  { id: "visit01", text: "Завтра встретиться с Арманом в мастерской и разобраться с принтером.", tasks: [{ t: /арман.*принтер/, w: /завтра/, c: ["work", "personal", "home", "other"] }] },
+  { id: "visit02", text: "В среду в 12 собрание, обсудить бюджет, потом вопросы по складу.", tasks: [{ t: /бюджет.*склад/, w: /сред.*12/, c: ["work"] }] },
+  { id: "visit03", text: "Отдать велосипед в ремонт и оставить там же насос.", tasks: [{ t: /велосипед.*насос/, w: null, c: ["personal", "home", "other"] }] },
+  { id: "visit04", text: "В субботу поехать на дачу, полить огород и починить забор.", tasks: [{ t: /дач.*огород.*забор/, w: /суббот/, c: ["home", "personal"] }] },
+  { id: "visit05", text: "Встретиться с Ерланом в пятницу и до среды подготовить договор.", tasks: [
+    { t: /ерлан/, w: /пятниц/, c: ["work", "personal"] }, { t: /договор/, w: /сред/, c: ["work"] }] },
+  { id: "visit06", text: "Настроить рекламу и отправить клиенту отчёт.", tasks: [{ t: /реклам/, c: ["work"] }, { t: /отч[её]т/, c: ["work"] }] },
+  { id: "visit07", text: "Сегодня добавить Олега в чат, позвонить поставщику и оплатить аренду.", tasks: [
+    { t: /олег/, c: ["work", "personal"] }, { t: /поставщик/, c: ["work"] }, { t: /аренд/, c: ["finance", "work", "home"] }] },
+  { id: "visit08", text: "Ертең Асельмен кездесіп, тойды талқылау керек.", tasks: [{ t: /асел.*той/, w: /ертең/, c: ["personal"] }] },
   // Written after the rules for errands and quotes were finished; never used to change them.
   { id: "last01", text: "Завтра в одиннадцать напомни позвонить мастеру по холодильнику.", tasks: [{ t: /мастер/, w: /завтра.*одиннадцать/, c: ["home", "personal"] }] },
   { id: "last02", text: "По дороге домой заскочить в пекарню, взять два багета и заправиться.", tasks: [{ t: /пекарн.*багет/, c: ["shopping", "personal", "home"] }, { t: /заправ/, c: ["personal", "home", "other"] }] },
@@ -98,6 +109,21 @@ export const cases = [
   { id: "last09", text: "Ертең сағат онға дәрігерге баруды еске салшы.", tasks: [{ t: /дәрігер/, w: /ертең/, c: ["health"] }] },
   { id: "last10", text: "Так, в магазин сходить, хлеб взять и молоко, и ещё Марату написать насчёт пятницы.", tasks: [
     { t: /магазин.*хлеб.*молок|хлеб.*молок/, c: ["shopping"] }, { t: /марат/, c: ["personal", "work"] }] },
+  // Written after the rule about one place, one task was finished; never used to change it.
+  { id: "place01", text: "Приехать к клиенту в четверг, замерить окна и подписать договор.", tasks: [{ t: /клиент.*окн.*договор/, w: /четверг/, c: ["work"] }] },
+  { id: "place02", text: "Сдать машину на шиномонтаж и оставить им запаску.", tasks: [{ t: /шиномонтаж.*запаск/, w: null, c: ["personal", "home", "other"] }] },
+  { id: "place03", text: "Дописать статью, ответить на письма и оплатить садик.", tasks: [
+    { t: /стать/, c: ["work", "study", "personal"] }, { t: /письм/, c: ["work", "personal"] }, { t: /садик/, c: ["finance", "personal", "home"] }] },
+  { id: "place04", text: "Меньше сидеть в телефоне перед сном.", tasks: [{ t: /телефон/, c: ["health", "personal", "other"] }] },
+  { id: "place05", text: "Завтра созвон с Мадиной, обсудить сроки и цену, и до вечера скинуть Олжасу фотографии.", tasks: [
+    { t: /мадин.*срок.*цен/, w: /завтра/, c: ["work", "personal"] }, { t: /фото/, w: /вечер/, c: ["work", "personal"] }] },
+  { id: "place06", text: "Если будет время, съездить посмотреть новый диван.", tasks: [{ t: /диван/, c: ["home", "shopping", "personal"] }] },
+  { id: "place07", text: "Помыть посуду и вынести мусор.", tasks: [{ t: /посуд/, c: ["home"] }, { t: /мусор/, c: ["home"] }] },
+  { id: "place08", text: "В шесть забрать дочку с танцев и отвезти её к бабушке, потом доделать смету.", tasks: [
+    { t: /доч|танц/, w: /шесть/, c: ["personal"] }, { t: /смет/, c: ["work", "finance"] }] },
+  { id: "place09", text: "Go to the bank on Monday, close the old card and ask about a loan.", tasks: [{ t: /bank.*card.*loan/, w: /monday/, c: ["finance"] }] },
+  { id: "place10", text: "Не забыть забрать зарядку, и купить лампочки, и позвонить сантехнику.", tasks: [
+    { t: /зарядк/, c: ["personal", "home", "other", "work"] }, { t: /лампоч/, c: ["shopping", "home"] }, { t: /сантехник/, c: ["home"] }] },
   { id: "en1", text: "Call Tim tomorrow at ten, buy milk and send the report by Friday.", tasks: [
     { t: /tim/, w: /tomorrow at ten/, c: ["work", "personal"] }, { t: /milk/, w: null, c: ["shopping"] }, { t: /report/, w: /by friday/, c: ["work", "study"] }] },
   { id: "en2", text: "What a lovely day, I finally slept well and took a long walk.", tasks: [] },

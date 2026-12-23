@@ -333,7 +333,8 @@ final class FirstUserTests: XCTestCase {
         shot("locked-paused", of: XCUIScreen.main)
         pressOnLockScreen("Продолжить")
         let goOn = system.buttons["Продолжить"].firstMatch
-        if !goOn.waitForNonExistence(timeout: 12) {
+        // The simulator took 10 s to run the button; the app itself goes on at once.
+        if !goOn.waitForNonExistence(timeout: 30) {
             // The first tap may only light the screen up.
             note("STILL PAUSED after the first tap")
             shot("locked-still-paused", of: XCUIScreen.main)
