@@ -1,14 +1,12 @@
 import Foundation
 
-/// Finds the time words in a phrase ("tomorrow at 10", "до пятницы", "ертең") and works out the date.
-/// Plain rules instead of the language model: small models lose or mix up times.
+/// Works out the date from time words ("tomorrow at 10", "до пятницы", "ертең") that the server quotes from a note.
+/// Plain rules instead of the language model: models are not reliable with calendars.
 /// Foundation only, so the rules are checked on Linux by `scripts/task-rules`.
 struct TimeFinder {
     struct Result: Equatable {
-        /// The time words as spoken, joined with spaces.
-        var words: String
-        /// The day, with the clock time when `hasTime`. Nil when the words name no exact day ("in summer").
-        var date: Date?
+        /// The day, with the clock time when `hasTime`.
+        var date: Date
         var hasTime: Bool
     }
 
@@ -20,31 +18,11 @@ struct TimeFinder {
         self.calendar = calendar
     }
 
-    func find(in phrase: String) -> Result? {
+    /// Nil when the words name no exact day ("in summer") or repeat. An alarm "at six" is for the morning.
+    func find(in words: String, isAlarm: Bool = false) -> Result? {
+        let text = words.lowercased().replacingOccurrences(of: "ё", with: "е")
         // "On Wednesday, no, on Thursday": only what follows the correction counts.
-        let corrected = Self.afterCorrection(phrase)
-        let pieces = Self.pieces(in: corrected).isEmpty ? Self.pieces(in: phrase) : Self.pieces(in: corrected)
-        guard !pieces.isEmpty else { return nil }
-        let words = pieces.joined(separator: " ").lowercased()
-        let resolved = resolve(words.replacingOccurrences(of: "ё", with: "е"))
-        return Result(words: words, date: resolved?.date, hasTime: resolved?.hasTime ?? false)
-    }
-
-    /// The phrase without its time words. Unchanged when too little would be left.
-    static func removingTime(from phrase: String) -> String {
-        let text = phrase as NSString
-        var result = phrase
-        for match in matches(in: phrase).reversed() {
-            result = (result as NSString).replacingCharacters(in: match.range, with: " ")
-        }
-        guard result != text as String else { return phrase }
-        result = result
-            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            .replacingOccurrences(of: "\\s+([,.])", with: "$1", options: .regularExpression)
-            // What was left of "on Tuesday, or rather on Wednesday".
-            .replacingOccurrences(of: "(?:[\\s,]+(?:нет|точнее|вернее|то есть|no|or rather|rather|actually|i mean))+[\\s,.]*$", with: "", options: [.regularExpression, .caseInsensitive])
-            .trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:-–—"))
-        return result.split(separator: " ").count >= 2 ? result : phrase
+        return resolve(Self.afterCorrection(text), isAlarm: isAlarm) ?? resolve(text, isAlarm: isAlarm)
     }
 
     /// "By Friday" rather than "on Friday".
@@ -55,12 +33,20 @@ struct TimeFinder {
     /// "in the evening" and the like, when no clock time was said.
     static func dayPart(_ words: String) -> String? {
         words.range(
-            of: "утром|дн[её]м|вечером|ночью|таңертең|кешке|in the (morning|afternoon|evening)|tonight",
+            of: "утром|с (самого )?утра|дн[её]м|после обеда|в обед|после работы|вечером|ночью|таңертең|кешке|in the (morning|afternoon|evening)|after (lunch|work)|tonight",
             options: [.regularExpression, .caseInsensitive]
         ).map { String(words[$0]) }
     }
 
-    // MARK: - Finding the words
+    /// When to remind of something that has a day but no hour.
+    static func reminderHour(for words: String) -> Int {
+        guard let part = dayPart(words.lowercased()) else { return 9 }
+        if match("дн[её]м|обед|afternoon|lunch", part) != nil { return 14 }
+        if match("вечером|работы|кешке|evening|work|tonight", part) != nil { return 18 }
+        return match("ночью", part) != nil ? 21 : 9
+    }
+
+    // MARK: - Words
 
     private static let days = [
         ["понедельник", "дүйсенбі", "monday"], ["вторник", "сейсенбі", "tuesday"], ["сред", "сәрсенбі", "wednesday"],
@@ -85,61 +71,19 @@ struct TimeFinder {
         ("девят", 9), ("восьм", 8), ("седьм", 7), ("шест", 6), ("пят", 5), ("четв", 4), ("трет", 3), ("втор", 2), ("перв", 1),
     ]
 
-    private static let ruDay = "понедельник\\p{L}*|вторник\\p{L}*|сред[аеуы]|четверг\\p{L}*|пятниц\\p{L}*|суббот\\p{L}*|воскресень\\p{L}*|выходны\\p{L}*"
     private static let ruMonth = "январ\\p{L}*|феврал\\p{L}*|март[аеу]?|апрел\\p{L}*|ма[йяе]|июн\\p{L}*|июл\\p{L}*|август\\p{L}*|сентябр\\p{L}*|октябр\\p{L}*|ноябр\\p{L}*|декабр\\p{L}*"
     private static let ruOrdinal = "(?:двадцать\\s+|тридцать\\s+)?\\p{L}+(?:ого|его|ому|ему|ое|ье)"
     private static let ruNumber = "час|два|двух|три|тр[её]х|четыре|четыр[её]х|пять|пяти|шесть|шести|семь|семи|восемь|восьми|девять|девяти|десять|десяти|одиннадцать|одиннадцати|двенадцать|двенадцати"
     private static let ruPart = "утра|дня|вечера|ночи"
-    private static let ruPrep = "(?:(?:до|к|ко|в|во|на|по|после|с|со|не позже|около)\\s+)?"
-    private static let enDay = "(?:mon|tues|wednes|thurs|fri|satur|sun)day"
     private static let enMonth = "january|february|march|april|may|june|july|august|september|october|november|december"
     private static let enNumber = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
 
-    private static let expression: NSRegularExpression = {
-        let patterns = [
-            // Russian
-            "(?:до\\s+|к\\s+|на\\s+)?(?:сегодня|завтра|послезавтра)",
-            "утром|дн[её]м|вечером|ночью|летом|зимой|весной|осенью",
-            "кажд\\p{L}+\\s+(?:\(ruDay)|утро|день|вечер|недел\\p{L}*|месяц)",
-            "через\\s+(?:\\p{L}+\\s+|\\d+\\s+)?(?:минут\\p{L}*|час(?:а|ов|ик)?|день|дн\\p{L}+|недел\\p{L}*|месяц\\p{L}*|год\\p{L}*|полчаса)",
-            "\(ruPrep)(?:следующ|эт|ближайш)\\p{L}+\\s+(?:\(ruDay)|недел\\p{L}*|месяц\\p{L}*|год\\p{L}*)",
-            "(?:до|к|в)\\s+кон\\p{L}+\\s+(?:дня|недели|месяца|года)",
-            "\(ruPrep)(?:\\d{1,2}|\(ruOrdinal))\\s+(?:числ\\p{L}*|\(ruMonth))",
-            "(?:до|к|в|на|с)\\s+(?:\(ruMonth))",
-            "\(ruPrep)(?:\(ruDay))",
-            "(?:в|до|после|к)\\s+(?:полдень|полудня|полудню|полночь|полуночи|обеда?|обеду)",
-            "(?:до|к|в|после|около|с)\\s+\\d{1,2}(?:[:.]\\d{2})?(?:\\s+час(?:а|ов)?)?(?:\\s+(?:\(ruPart)))?",
-            // Without "o'clock" a spoken number is a time only at the end, before a comma, a verb or another time word:
-            // "at ten to call" but not "to three companies".
-            "(?:до|к|в|после|около|с)\\s+(?:\(ruNumber))(?:\\s+час(?:а|ов)?(?:\\s+(?:\(ruPart)))?|\\s+(?:\(ruPart))|(?=\\s*(?:$|[,.;!?]))|(?=\\s+\\p{L}+(?:ть|ти|чь|ться|тись)(?!\\p{L}))|(?=\\s+(?:до|к|в|и|на|завтра|сегодня)(?!\\p{L})))",
-            // English
-            "(?:by\\s+|until\\s+|before\\s+)?(?:today|tonight|tomorrow|the day after tomorrow)(?:\\s+(?:morning|afternoon|evening|night))?",
-            "in the (?:morning|afternoon|evening)",
-            "every\\s+(?:\(enDay)|day|morning|evening|week|month|weekend)",
-            "in\\s+(?:an?|\\d+|\(enNumber)|half an)\\s+(?:minutes?|hours?|days?|weeks?|months?)",
-            "(?:by\\s+)?(?:the\\s+)?end of (?:the\\s+)?(?:day|week|month|year)",
-            "(?:(?:on|by|until|before|after)\\s+)?(?:(?:this|next)\\s+)?(?:\(enDay)|weekend)",
-            "(?:(?:this|next)\\s+)(?:week|month|year)",
-            "(?:(?:on|by|until|before)\\s+)?(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:\(enMonth))",
-            "(?:(?:on|by|until|before)\\s+)?(?:\(enMonth))\\s+\\d{1,2}(?:st|nd|rd|th)?",
-            "(?:at|by|before|until|after)\\s+(?:noon|midnight)",
-            "(?:at|by|before|until|after)\\s+(?:\\d{1,2}(?::\\d{2})?|\(enNumber))(?:\\s*(?:am|pm|a\\.m\\.|p\\.m\\.|o'clock))?(?!\\s+(?:minutes?|hours?|days?|weeks?))",
-            // Kazakh
-            "(?:дүйсенбі|сейсенбі|сәрсенбі|бейсенбі|жұма|сенбі|жексенбі)\\p{L}*(?:\\s+(?:дейін|бұрын))?",
-            "ертең|бүгін|бүрсігүні|таңертең|кешке",
-            "сағат\\s+(?:\\d{1,2}(?:[:.]\\d{2})?(?:-?[дт][ае])?|он бір\\p{L}*|он екі\\p{L}*|\\p{L}+)",
-        ]
-        let pattern = "(?<![\\p{L}\\d])(?:" + patterns.joined(separator: "|") + ")(?![\\p{L}\\d])"
-        return try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
-    }()
-
-    private static func matches(in phrase: String) -> [NSTextCheckingResult] {
-        expression.matches(in: phrase, range: NSRange(phrase.startIndex..., in: phrase))
-    }
-
-    private static func pieces(in phrase: String) -> [String] {
-        matches(in: phrase).map { (phrase as NSString).substring(with: $0.range) }
-    }
+    private static let minuteWords: [(String, Int)] = [
+        ("пятьдесят пять", 55), ("пятьдесят", 50), ("сорок пять", 45), ("сорок", 40), ("тридцать пять", 35), ("тридцать", 30),
+        ("двадцать пять", 25), ("двадцать", 20), ("пятнадцать", 15), ("десять", 10), ("forty-five", 45), ("forty five", 45),
+        ("thirty", 30), ("fifteen", 15),
+    ]
+    private static let minuteWord = minuteWords.map(\.0).joined(separator: "|")
 
     private static let correction = try! NSRegularExpression(
         pattern: "(?<!\\p{L})(?:нет|точнее|вернее|то есть|no|actually|i mean|rather|жоқ)(?!\\p{L})", options: [.caseInsensitive]
@@ -152,36 +96,41 @@ struct TimeFinder {
 
     // MARK: - Working out the date
 
-    private func resolve(_ words: String) -> (date: Date, hasTime: Bool)? {
+    private func resolve(_ words: String, isAlarm: Bool) -> Result? {
         // Repeating tasks have no single date.
         if words.contains("кажд") || words.contains("every ") { return nil }
         let today = calendar.startOfDay(for: now)
 
-        if let shift = offset(in: words) { return shift }
+        if let shift = offset(in: words, isAlarm: isAlarm) { return shift }
 
         var day = self.day(in: words, today: today)
-        guard let clock = clock(in: words) else {
-            if day == nil, Self.dayPart(words) != nil { day = today }
-            return day.map { ($0, false) }
+        guard let clock = clock(in: words, isAlarm: isAlarm) else {
+            if day == nil, let part = Self.dayPart(words) {
+                // "In the morning" said when the morning is already going or gone means the next one.
+                let hour = calendar.component(.hour, from: now)
+                let isGone = Self.match("утр|таңертең|morning", part) != nil ? hour >= 9 : Self.match("днем|обед|afternoon|lunch", part) != nil && hour >= 17
+                day = isGone ? calendar.date(byAdding: .day, value: 1, to: today) : today
+            }
+            return day.map { Result(date: $0, hasTime: false) }
         }
         let base = day ?? today
         guard var date = calendar.date(bySettingHour: clock.hour, minute: clock.minute, second: 0, of: base) else {
-            return day.map { ($0, false) }
+            return day.map { Result(date: $0, hasTime: false) }
         }
         if day == nil {
             // "In summer", "next week" with an hour: the hour alone does not make a date.
             if Self.match("летом|зимой|весной|осенью|недел|месяц|год|week|month|year", words) != nil { return nil }
             if date <= now { date = calendar.date(byAdding: .day, value: 1, to: date) ?? date }
         }
-        return (date, true)
+        return Result(date: date, hasTime: true)
     }
 
     /// "In two hours", "через неделю".
-    private func offset(in words: String) -> (date: Date, hasTime: Bool)? {
+    private func offset(in words: String, isAlarm: Bool) -> Result? {
         guard let found = Self.match("(?:через|in)\\s+(?:(\\p{L}+|\\d+|half an)\\s+)?(минут|час|полчаса|день|дн|недел|месяц|год|minute|hour|day|week|month)", words) else { return nil }
         let unit = found[2]
         if unit == "полчаса" || found[1] == "half an" {
-            return (now.addingTimeInterval(30 * 60), true)
+            return Result(date: now.addingTimeInterval(30 * 60), hasTime: true)
         }
         let amount = found[1].isEmpty ? 1 : (Int(found[1]) ?? Self.number(found[1]) ?? (found[1].hasPrefix("пар") ? 2 : nil))
         guard let amount else { return nil }
@@ -190,8 +139,8 @@ struct TimeFinder {
             calendar.date(byAdding: component, value: value, to: date)
         }
         switch unit {
-        case "минут", "minute": return shifted(.minute, amount, from: now).map { ($0, true) }
-        case "час", "hour": return shifted(.hour, amount, from: now).map { ($0, true) }
+        case "минут", "minute": return shifted(.minute, amount, from: now).map { Result(date: $0, hasTime: true) }
+        case "час", "hour": return shifted(.hour, amount, from: now).map { Result(date: $0, hasTime: true) }
         default: break
         }
         let day: Date?
@@ -202,10 +151,10 @@ struct TimeFinder {
         default: day = shifted(.year, amount, from: today)
         }
         guard let day else { return nil }
-        if let clock = clock(in: words), let date = calendar.date(bySettingHour: clock.hour, minute: clock.minute, second: 0, of: day) {
-            return (date, true)
+        if let clock = clock(in: words, isAlarm: isAlarm), let date = calendar.date(bySettingHour: clock.hour, minute: clock.minute, second: 0, of: day) {
+            return Result(date: date, hasTime: true)
         }
-        return (day, false)
+        return Result(date: day, hasTime: false)
     }
 
     private func day(in words: String, today: Date) -> Date? {
@@ -266,30 +215,45 @@ struct TimeFinder {
         return calendar.date(byAdding: month == nil ? .month : .year, value: 1, to: date)
     }
 
-    private func clock(in words: String) -> (hour: Int, minute: Int)? {
-        if Self.match("(?:в|до|к|после) пол(?:д|удн)|noon", words) != nil { return (12, 0) }
+    private func clock(in words: String, isAlarm: Bool) -> (hour: Int, minute: Int)? {
+        if Self.match("(?:в|до|к|после) пол(?:д|удн)|noon(?!\\p{L})", words) != nil, Self.match("afternoon", words) == nil { return (12, 0) }
         if Self.match("полноч|полуноч|midnight", words) != nil { return (23, 59) }
 
         var hour: Int
         var minute = 0
         var part = ""
-        if let found = Self.match("(?:^|\\s)(?:до|к|в|после|около|с|at|by|before|until|after|сағат)\\s+(\\d{1,2})(?:[:.](\\d{2}))?(?:-?[дт][ае])?(?:\\s*час(?:а|ов)?)?(?:\\s*(\(Self.ruPart)|am|pm|a\\.m|p\\.m))?(?!\\s*(?:числ|st|nd|rd|th|\\d|\(Self.ruMonth)|\(Self.enMonth)))(?![\\p{L}\\d])", words) {
+        let notADate = "(?!\\s*(?:числ|st|nd|rd|th|\\d|недел|месяц|минут|\(Self.ruMonth)|\(Self.enMonth)))(?![\\p{L}\\d])"
+        if let found = Self.match("(?:^|\\s)(?:до|к|в|на|после|около|с|at|by|before|until|after|for|сағат)\\s+(\\d{1,2})(?:[:.](\\d{2}))?(?:-?[дт][ае])?(?:\\s*час(?:а|ов)?)?(?:\\s*(\(Self.ruPart)|am|pm|a\\.m|p\\.m))?" + notADate, words)
+            ?? Self.match("(?<![\\d.:])(\\d{1,2})(?::(\\d{2}))?\\s*(\(Self.ruPart)|am|pm|a\\.m|p\\.m)(?!\\p{L})", words)
+            ?? Self.match("(?<![\\d.:])(\\d{1,2}):(\\d{2})()(?!\\d)", words) {
             hour = Int(found[1]) ?? 0
             minute = Int(found[2]) ?? 0
             part = found[3]
-        } else if let found = Self.match("(?:^|\\s)(?:до|к|в|после|около|с)\\s+(\(Self.ruNumber))(?!\\p{L})(?:\\s+час(?:а|ов)?)?(?:\\s+(\(Self.ruPart)))?", words)
-                    ?? Self.match("(?:^|\\s)(?:at|by|before|until|after)\\s+(\(Self.enNumber))(?!\\p{L})(?:\\s*(am|pm|a\\.m|p\\.m))?", words)
-                    ?? Self.match("сағат\\s+(он бір|он екі|\\p{L}+)()", words),
+        } else if let found = Self.match("(?<!\\p{L})пол(?:овин\\p{L}*\\s+)?((?:перв|втор|трет|четв|пят|шест|седьм|восьм|девят|десят|одиннадцат|двенадцат)\\p{L}*)(?:\\s+(\(Self.ruPart)))?", words),
+                  let next = Self.ordinals.first(where: { Self.match("^(?:\($0.stem))", found[1]) != nil })?.value {
+            // "Полседьмого" is half an hour before seven.
+            hour = next == 1 ? 12 : next - 1
+            minute = 30
+            part = found[2]
+        } else if let found = Self.match("без\\s+(пяти|десяти|пятнадцати|четверти|двадцати)\\s+(?:минут\\s+)?(\(Self.ruNumber))(?!\\p{L})(?:\\s+(\(Self.ruPart)))?", words),
+                  let next = Self.number(found[2]) {
+            hour = next == 1 ? 12 : next - 1
+            minute = 60 - (["пяти": 5, "десяти": 10, "двадцати": 20][found[1]] ?? 15)
+            part = found[3]
+        } else if let found = Self.match("(?:^|\\s)(?:до|к|в|на|после|около|с)\\s+(\(Self.ruNumber))(?!\\p{L})(?:\\s+час(?:а|ов)?)?(?:\\s+(\(Self.minuteWord))(?!\\p{L})(?:\\s+минут)?)?(?:\\s+(\(Self.ruPart)))?(?!\\s+(?:недел|месяц|минут))", words)
+                    ?? Self.match("(?:^|\\s)(?:at|by|before|until|after|for)\\s+(\(Self.enNumber))(?!\\p{L})(?:\\s+(\(Self.minuteWord))(?!\\p{L}))?(?:\\s*(am|pm|a\\.m|p\\.m))?(?!\\s+(?:minute|hour|day|week|month))", words)
+                    ?? Self.match("сағат\\s+(он бір|он екі|\\p{L}+)()()", words),
                   let value = Self.number(found[1]) {
             hour = value
-            part = found[2]
+            minute = Self.minuteWords.first { $0.0 == found[2] }?.1 ?? 0
+            part = found[3]
         } else {
             return nil
         }
         guard hour < 24, minute < 60 else { return nil }
 
         let isEvening = Self.match("вечером|кешке|evening|tonight|afternoon|днем", words) != nil
-        let isMorning = Self.match("утром|утро|таңертең|morning", words) != nil
+        let isMorning = Self.match("утром|утро|с (самого )?утра|таңертең|morning", words) != nil
         switch part {
         case "дня", "вечера", "pm", "p.m":
             if hour < 12 { hour += 12 }
@@ -299,7 +263,7 @@ struct TimeFinder {
             if hour == 12 { hour = 0 } else if hour > 8, hour < 12 { hour += 12 }
         default:
             // "At three" without morning or evening means the afternoon.
-            if hour < 12, isEvening || (!isMorning && (1...7).contains(hour)) { hour += 12 }
+            if hour < 12, isEvening || (!isMorning && !isAlarm && (1...7).contains(hour)) { hour += 12 }
         }
         return (hour, minute)
     }

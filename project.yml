@@ -36,7 +36,10 @@ targets:
           - ru
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
+        NSSupportsLiveActivities: true
         NSMicrophoneUsageDescription: Soz records your voice to turn it into text right on this device.
+        NSCalendarsFullAccessUsageDescription: Soz adds your tasks with a date to the calendar and moves them when you change them.
+        NSAlarmKitUsageDescription: Soz sets an alarm when you ask for one in a recording or in a task.
         CFBundleURLTypes:
           - CFBundleURLName: com.olzhasbyte.soz
             CFBundleURLSchemes: [soz]
@@ -61,10 +64,24 @@ targets:
         product: WhisperKit
       - package: TranscribeCpp
         product: TranscribeCpp
-      - framework: Vendor/llama.xcframework
-        embed: true
       - target: SozWidgets
     scheme: {}
+  # Walks through the app like a newcomer; started by scripts/first-users.sh.
+  SozUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.olzhasbyte.soz.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: Soz
+    scheme:
+      testTargets:
+        - SozUITests
   SozWidgets:
     type: app-extension
     platform: iOS

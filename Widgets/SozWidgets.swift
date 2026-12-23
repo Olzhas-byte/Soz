@@ -6,6 +6,7 @@ import WidgetKit
 struct SozWidgets: WidgetBundle {
     var body: some Widget {
         RecordWidget()
+        RecordingActivityWidget()
         if #available(iOSApplicationExtension 18.0, *) {
             RecordControl()
         }

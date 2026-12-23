@@ -20,8 +20,9 @@ final class Recording {
     var taskStatusRaw: String = "none"
     @Relationship(deleteRule: .nullify, inverse: \TaskItem.recording) var tasks: [TaskItem] = []
 
-    init(fileName: String, duration: TimeInterval) {
-        self.createdAt = Date()
+    /// `date` is when the person began to speak: "tomorrow" counts from there.
+    init(fileName: String, duration: TimeInterval, date: Date = Date()) {
+        self.createdAt = date
         self.duration = duration
         self.fileName = fileName
         self.transcript = ""
@@ -42,6 +43,12 @@ final class Recording {
         Recording.directory.appendingPathComponent(fileName)
     }
 
+    /// What the question about deleting says.
+    var deletionText: String {
+        String(localized: "The sound and the text will be deleted for good.")
+            + (tasks.isEmpty ? "" : " " + String(localized: "Tasks found in it will stay."))
+    }
+
     /// Folder with all audio files; created on first use.
     static var directory: URL {
         let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -50,6 +57,16 @@ final class Recording {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         return folder
+    }
+}
+
+extension String {
+    /// For search: "отчет" finds "отчёт".
+    func matches(_ query: String) -> Bool {
+        func plain(_ text: String) -> String {
+            text.lowercased().replacingOccurrences(of: "ё", with: "е")
+        }
+        return plain(self).contains(plain(query))
     }
 }
 

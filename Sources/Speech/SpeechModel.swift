@@ -60,14 +60,18 @@ enum SpeechModel: String, CaseIterable {
         }
     }
 
-    /// Where the GigaAM file comes from and what it must be.
-    static let gigaURL = URL(string: "https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/resolve/main/gigaam-multilingual-v2-e2e-rnnt-Q4_K_M.gguf")!
+    /// Where the GigaAM file comes from and what it must be. Pinned to one revision, so it cannot change under the checksum.
+    static let gigaURL = URL(string: "https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/resolve/900498822f139362454a97a487a9e9778ca57b01/gigaam-multilingual-v2-e2e-rnnt-Q4_K_M.gguf")!
     static let gigaBytes: Int64 = 465_101_952
     static let gigaSHA256 = "787de12c943d14c947376447260da75272e92a1ff3eb981203b3985fb82379b6"
 
     /// GigaAM is a large model; phones with less than 6 GB of memory stay on Whisper.
     static var deviceRunsGiga: Bool {
-        ProcessInfo.processInfo.physicalMemory >= 5_500_000_000
+        #if DEBUG
+        // `-smallMemory YES`: how the app works on a phone that cannot run it.
+        if UserDefaults.standard.bool(forKey: "smallMemory") { return false }
+        #endif
+        return ProcessInfo.processInfo.physicalMemory >= 5_500_000_000
     }
 
     /// The model that fits the hardest of the chosen languages.

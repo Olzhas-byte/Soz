@@ -1,1 +1,3 @@
 "NSMicrophoneUsageDescription" = "Soz записывает ваш голос, чтобы превратить его в текст прямо на устройстве.";
+"NSCalendarsFullAccessUsageDescription" = "Soz добавляет в календарь ваши задачи с датой и переносит их, когда вы меняете задачу.";
+"NSAlarmKitUsageDescription" = "Soz ставит будильник, когда вы просите об этом в записи или в задаче.";

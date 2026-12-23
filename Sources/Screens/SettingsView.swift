@@ -36,7 +36,7 @@ struct SettingsView: View {
                         row("Tasks", icon: "chevron.right")
                     }
 
-                    Label("Recordings and text stay on this iPhone. Nothing is sent anywhere.", systemImage: "lock.fill")
+                    Label("Speech becomes text on this iPhone, and the sound is not sent anywhere. Only sorting into tasks works through AI on a server: it gets the text, if you allow it.", systemImage: "lock.fill")
                         .font(theme.font(.footnote))
                         .foregroundStyle(theme.textSecondary)
                         .factoryCard()

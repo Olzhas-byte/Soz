@@ -11,6 +11,12 @@ struct TaskRow: View {
     let task: TaskItem
     let onEdit: () -> Void
 
+    @EnvironmentObject private var reminders: TaskReminders
+
+    private var hasAlarm: Bool {
+        reminders.enabled.contains(.alarms) && task.plan.alarm() != nil
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Button {
@@ -21,7 +27,11 @@ struct TaskRow: View {
                 Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(task.isDone ? theme.accent : theme.textSecondary)
+                    .padding(12)
+                    .contentShape(Rectangle())
             }
+            // Easy to hit with a thumb, at the same place on the screen.
+            .padding(-12)
             .accessibilityLabel(Text(task.isDone ? String(localized: "Mark as not done") : String(localized: "Mark as done")))
 
             Button(action: onEdit) {
@@ -32,7 +42,8 @@ struct TaskRow: View {
                         .foregroundStyle(task.isDone ? theme.textSecondary : theme.textPrimary)
                         .multilineTextAlignment(.leading)
                     if let time = task.timeText {
-                        Text(time)
+                        // The clock stands for an alarm that is really set.
+                        (hasAlarm ? Text(Image(systemName: "alarm")) + Text(verbatim: " " + time) : Text(time))
                             .font(theme.font(.footnote))
                             .foregroundStyle(task.isOverdue ? theme.accent : theme.textSecondary)
                     }
@@ -58,7 +69,10 @@ struct TaskRow: View {
                 Image(systemName: task.list.icon)
                     .foregroundStyle(theme.textSecondary)
                     .frame(width: 32, height: 24)
+                    .padding(10)
+                    .contentShape(Rectangle())
             }
+            .padding(-10)
             .accessibilityLabel(Text("List") + Text(verbatim: ": " + task.list.title))
         }
         // Several buttons in one list row work separately only with an explicit style.
@@ -72,6 +86,9 @@ struct TaskEditView: View {
     @Environment(\.theme) private var theme
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var engine: TaskEngine
+    @EnvironmentObject private var reminders: TaskReminders
+    @ObservedObject private var request = RecordingRequest.shared
 
     let task: TaskItem
 
@@ -80,6 +97,8 @@ struct TaskEditView: View {
     @State private var hasDay = false
     @State private var hasTime = false
     @State private var due = Date()
+    @State private var isAlarm = false
+    @State private var isDenied = false
 
     var body: some View {
         NavigationStack {
@@ -99,19 +118,24 @@ struct TaskEditView: View {
                         Toggle("Time", isOn: $hasTime.animation())
                         if hasTime {
                             DatePicker("Time", selection: $due, displayedComponents: .hourAndMinute)
+                            if TaskReminders.hasAlarms {
+                                Toggle("Alarm", isOn: Binding(get: { isAlarm && reminders.enabled.contains(.alarms) }, set: setAlarm))
+                                    .modifier(PermissionAlert(isPresented: $isDenied))
+                            }
                         }
                     }
                 } footer: {
-                    if !task.when.isEmpty {
-                        Text(String(localized: "You said:") + " " + task.when)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !task.when.isEmpty {
+                            Text(String(localized: "You said:") + " " + task.when)
+                        }
+                        if hasDay, !reminders.enabled.contains(.notifications) {
+                            Text("Reminders are off. Turn them on in Settings, Tasks.")
+                        }
                     }
                 }
                 Section {
-                    Button("Delete task", role: .destructive) {
-                        context.delete(task)
-                        try? context.save()
-                        dismiss()
-                    }
+                    Button("Delete task", role: .destructive) { delete() }
                 }
             }
             .scrollContentBackground(.hidden)
@@ -129,12 +153,54 @@ struct TaskEditView: View {
                 }
             }
         }
+        .interactiveDismissDisabled(isChanged)
+        // The widget or the Action button asks for the recorder: keep the changes and make room.
+        .onChange(of: request.isPending) { _, isPending in
+            guard isPending else { return }
+            if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { dismiss() } else { save() }
+        }
+        .onDisappear {
+            request.isSheetOpen = false
+            engine.openTask = nil
+        }
         .onAppear {
+            request.isSheetOpen = true
+            engine.openTask = task.persistentModelID
             title = task.title
             list = task.list
             hasDay = task.due != nil
             hasTime = task.dueHasTime
             due = task.due ?? Date()
+            isAlarm = task.isAlarm
+        }
+    }
+
+    /// The first alarm asks for the permission.
+    private func setAlarm(_ isOn: Bool) {
+        guard isOn else {
+            isAlarm = false
+            return
+        }
+        Task {
+            isAlarm = await reminders.set(.alarms, on: true)
+            isDenied = !isAlarm
+        }
+    }
+
+    private var isChanged: Bool {
+        title != task.title || list != task.list || hasDay != (task.due != nil)
+            || (hasDay && (due != task.due || hasTime != task.dueHasTime || isAlarm != task.isAlarm))
+    }
+
+    /// After the screen has closed: until then it still shows the task.
+    private func delete() {
+        let task = self.task
+        let context = self.context
+        dismiss()
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            context.delete(task)
+            try? context.save()
         }
     }
 
@@ -148,6 +214,7 @@ struct TaskEditView: View {
         }
         task.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         task.list = list
+        task.isAlarm = isAlarm && hasDay && hasTime
         task.isEdited = true
         try? context.save()
         dismiss()

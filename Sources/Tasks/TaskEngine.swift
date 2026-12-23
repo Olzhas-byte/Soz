@@ -4,129 +4,127 @@ import UIKit
 import FactoryAnalytics
 import FactoryCore
 
-/// Owns the task model: download, removal and turning transcripts into tasks.
+/// Turns transcripts into tasks with the help of the server. Off until the person allows sending the text there.
 @MainActor
 final class TaskEngine: ObservableObject {
-    enum State: Equatable {
-        case idle
-        case downloading(Double)
-        case failed(String)
+    /// The person has read where the text goes and agreed.
+    @Published private(set) var isEnabled: Bool {
+        didSet { UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey) }
     }
-
-    @Published private(set) var state: State = .idle
-    @Published private(set) var isInstalled: Bool
     /// Look for tasks in every new recording without asking.
     @Published var isAutomatic: Bool {
         didSet { UserDefaults.standard.set(isAutomatic, forKey: Self.automaticKey) }
     }
+    /// Why the waiting recordings cannot be read right now.
+    @Published private(set) var problem: TaskServer.Problem?
 
-    private(set) var isWorking = false
+    /// The task on the edit screen: a new search must not delete it under the person's hands.
+    var openTask: PersistentIdentifier?
+    private var isWorking = false
     private let log = FactoryCore.Log(category: "tasks")
     private static let automaticKey = "findTasksAutomatically"
-    private static let installedKey = "installedTaskModel"
+    private static let enabledKey = "allowedTaskServer"
 
     init() {
         let defaults = UserDefaults.standard
-        isInstalled = defaults.string(forKey: Self.installedKey) == TaskModel.name
-            && FileManager.default.fileExists(atPath: TaskModel.location.path)
+        isEnabled = defaults.bool(forKey: Self.enabledKey)
         isAutomatic = defaults.object(forKey: Self.automaticKey) as? Bool ?? true
+        Self.removeOldModel()
     }
 
-    var isDownloading: Bool {
-        if case .downloading = state { return true }
-        return false
+    /// Version 1.1 (7) kept a model of 533 MB on the phone.
+    private static func removeOldModel() {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("TaskModel", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        UserDefaults.standard.removeObject(forKey: "installedTaskModel")
+        UserDefaults.standard.removeObject(forKey: "interruptedTaskSearches")
     }
 
-    func install() async {
-        guard !isInstalled, !isDownloading else { return }
-        state = .downloading(0)
-        do {
-            try await Self.download { [weak self] fraction in
-                Task { @MainActor in
-                    guard let self, self.isDownloading else { return }
-                    self.state = .downloading(fraction)
-                }
-            }
-            UserDefaults.standard.set(TaskModel.name, forKey: Self.installedKey)
-            isInstalled = true
-            state = .idle
-            Analytics.shared.track("task_model_installed")
-        } catch {
-            log.error("task model download failed: \(error.localizedDescription)")
-            state = .failed(String(localized: "Could not download the model. Check the internet connection and try again."))
+    func turnOn() {
+        isEnabled = true
+        isAutomatic = true
+        Analytics.shared.track("tasks_turned_on")
+    }
+
+    /// Nothing is sent after this, also not what was already waiting.
+    func turnOff(in context: ModelContext) {
+        isEnabled = false
+        problem = nil
+        for recording in Self.recordings(.waiting, in: context) {
+            recording.taskStatus = .none
         }
-    }
-
-    func remove() {
-        guard !isWorking else { return }
-        try? FileManager.default.removeItem(at: TaskModel.location)
-        UserDefaults.standard.removeObject(forKey: Self.installedKey)
-        isInstalled = false
-        state = .idle
+        try? context.save()
     }
 
     func hasWork(in context: ModelContext) -> Bool {
-        isInstalled && !Self.recordings(.waiting, in: context).isEmpty
+        isEnabled && !Self.recordings(.waiting, in: context).isEmpty
+    }
+
+    /// Left "working" means that the app was closed in the middle.
+    func recoverInterrupted(in context: ModelContext) {
+        guard !isWorking else { return }
+        for recording in Self.recordings(.working, in: context) {
+            recording.taskStatus = isEnabled ? .waiting : .none
+        }
+        try? context.save()
     }
 
     /// Finds tasks in the waiting recordings. Stops early when `shouldPause` says something more urgent came up.
-    /// False when iOS stopped the work because the app is in the background.
-    func findPending(in context: ModelContext, shouldPause: () -> Bool) async -> Bool {
-        guard isInstalled, !isWorking else { return true }
+    func findPending(in context: ModelContext, shouldPause: () -> Bool) async {
+        guard isEnabled, !isWorking else { return }
         isWorking = true
-        defer { isWorking = false }
-
-        // Left "working" means iOS closed the app in the middle. Not retried by itself: it could close again.
-        for recording in Self.recordings(.working, in: context) {
-            recording.taskStatus = .failed
-        }
-        guard hasWork(in: context) else {
-            try? context.save()
-            return true
+        problem = nil
+        // A few more seconds to get the answer when the phone is put away right after talking.
+        let extraTime = UIApplication.shared.beginBackgroundTask(withName: "tasks")
+        defer {
+            isWorking = false
+            UIApplication.shared.endBackgroundTask(extraTime)
         }
 
-        var runner: LlamaRunner?
-        while !shouldPause(), let recording = Self.recordings(.waiting, in: context).first {
+        while isEnabled, !shouldPause(), let recording = Self.recordings(.waiting, in: context).first {
             recording.taskStatus = .working
             try? context.save()
-            let note = recording.transcript
-            let date = recording.createdAt
+            let found: Result<[TaskDraft], Error>
             do {
-                let loaded: LlamaRunner
-                if let runner {
-                    loaded = runner
-                } else {
-                    loaded = try await Self.load()
-                    runner = loaded
-                }
-                let drafts = try await Self.find(in: note, spokenAt: date, with: loaded)
-                guard !recording.isDeleted, recording.modelContext != nil else { continue }
-                Self.replaceTasks(of: recording, with: drafts, in: context)
+                found = .success(try await TaskServer.find(in: recording.transcript, spokenAt: recording.createdAt))
+            } catch {
+                found = .failure(error)
+            }
+            guard !recording.isDeleted, recording.modelContext != nil else { continue }
+
+            switch found {
+            case _ where !isEnabled:
+                recording.taskStatus = .none
+            case .success(let drafts):
+                replaceTasks(of: recording, with: drafts, in: context)
                 recording.taskStatus = .done
                 Analytics.shared.track("tasks_found")
-            } catch {
+            case .failure(let error):
                 log.error("finding tasks failed: \(error.localizedDescription)")
-                guard !recording.isDeleted, recording.modelContext != nil else { continue }
-                // iOS takes the graphics chip away from apps in the background; try again on return.
-                if UIApplication.shared.applicationState != .active {
+                if let error = error as? TaskServer.Problem, error != .unreadable {
+                    // Tried again when the internet is back, the app is opened or the person asks.
                     recording.taskStatus = .waiting
                     try? context.save()
-                    return false
+                    problem = error
+                    return
                 }
                 recording.taskStatus = .failed
             }
             try? context.save()
         }
-        return true
     }
 
     /// Done and hand-edited tasks stay; the rest give way to the new ones.
-    private static func replaceTasks(of recording: Recording, with drafts: [TaskDraft], in context: ModelContext) {
-        let kept = recording.tasks.filter { $0.isDone || $0.isEdited }
-        for task in recording.tasks where !task.isDone && !task.isEdited {
+    private func replaceTasks(of recording: Recording, with drafts: [TaskDraft], in context: ModelContext) {
+        func isKept(_ task: TaskItem) -> Bool {
+            task.isDone || task.isEdited || task.persistentModelID == openTask
+        }
+        let old = recording.tasks
+        let keptTitles = Set(old.filter(isKept).flatMap { [$0.title.lowercased(), $0.foundTitle.lowercased()] })
+        for task in old where !isKept(task) {
             context.delete(task)
         }
-        let keptTitles = Set(kept.map { $0.title.lowercased() })
         for (position, draft) in drafts.enumerated() where !keptTitles.contains(draft.title.lowercased()) {
             context.insert(TaskItem(draft: draft, position: position, recording: recording))
         }
@@ -142,30 +140,8 @@ final class TaskEngine: ObservableObject {
     }
 
     #if DEBUG
-    func showInstalledForDemo() {
-        isInstalled = true
+    func showEnabledForDemo() {
+        isEnabled = true
     }
     #endif
-
-    // MARK: - Work off the main actor
-
-    private nonisolated static func download(onProgress: @escaping @Sendable (Double) -> Void) async throws {
-        try await TaskModel.download(onProgress: onProgress)
-    }
-
-    nonisolated static func load() async throws -> LlamaRunner {
-        try LlamaRunner(path: TaskModel.location.path)
-    }
-
-    nonisolated static func find(in note: String, spokenAt date: Date, with runner: LlamaRunner) async throws -> [TaskDraft] {
-        var drafts: [TaskDraft] = []
-        for part in TaskRules.parts(of: note) {
-            let answer = try runner.complete(TaskPrompt.text(for: part), grammar: TaskPrompt.grammar)
-            for draft in try TaskRules.drafts(from: answer, note: part, now: date)
-            where !drafts.contains(where: { $0.title.lowercased() == draft.title.lowercased() }) {
-                drafts.append(draft)
-            }
-        }
-        return drafts
-    }
 }

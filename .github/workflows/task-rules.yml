@@ -1,11 +1,11 @@
-# Fast checks of the time and task rules; needs no Mac.
+# Fast checks of the time and task rules and of the server; needs no Mac.
 name: Task rules
 
 on:
   pull_request:
   push:
     branches: [main, tasks]
-    paths: ["Sources/Tasks/**", "scripts/task-rules/**", ".github/workflows/task-rules.yml"]
+    paths: ["Sources/Tasks/**", "Sources/Reminders/**", "scripts/task-rules/**", "server/**", ".github/workflows/task-rules.yml"]
   workflow_dispatch:
 
 permissions:
@@ -17,5 +17,15 @@ jobs:
     container: swift:6.2
     steps:
       - uses: actions/checkout@v4
-      - run: swiftc -swift-version 5 Sources/Tasks/TimeFinder.swift Sources/Tasks/TaskDraft.swift scripts/task-rules/main.swift -o /tmp/rules
+      - run: swiftc -swift-version 5 Sources/Tasks/TimeFinder.swift Sources/Tasks/TaskDraft.swift Sources/Reminders/TaskPlan.swift scripts/task-rules/main.swift -o /tmp/rules
       - run: /tmp/rules
+      - name: What the app makes of the server's answers
+        run: |
+          swiftc -swift-version 5 Sources/Tasks/TimeFinder.swift Sources/Tasks/TaskDraft.swift experiments/tasks/apply/main.swift -o /tmp/apply
+          /tmp/apply experiments/tasks/answers.json
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci && npm test
+        working-directory: server

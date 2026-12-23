@@ -16,6 +16,7 @@ struct RecordingDetailView: View {
 
     @StateObject private var player = AudioPlayer()
     @State private var confirmDelete = false
+    @State private var confirmRetranscribe = false
     @State private var didCopy = false
     @State private var editing: TaskItem?
 
@@ -45,7 +46,7 @@ struct RecordingDetailView: View {
                         Label("Share audio", systemImage: "waveform")
                     }
                     Button {
-                        retranscribe()
+                        if recording.transcript.isEmpty { retranscribe() } else { confirmRetranscribe = true }
                     } label: {
                         Label("Transcribe again", systemImage: "arrow.clockwise")
                     }
@@ -64,6 +65,14 @@ struct RecordingDetailView: View {
             Button("Delete", role: .destructive) {
                 delete()
             }
+        } message: {
+            Text(recording.deletionText)
+        }
+        .alert("Transcribe again?", isPresented: $confirmRetranscribe) {
+            Button("Transcribe again") { retranscribe() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The new text will replace this one.")
         }
         .sheet(item: $editing) { task in
             TaskEditView(task: task)
@@ -112,38 +121,50 @@ struct RecordingDetailView: View {
 
     @ViewBuilder
     private var transcriptBlock: some View {
+        statusBlock
+        // The old text stays while a new one is being made.
+        if !recording.transcript.isEmpty {
+            Text(recording.transcript)
+                .font(theme.font(.body))
+                .foregroundStyle(recording.status == .done ? theme.textPrimary : theme.textSecondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                UIPasteboard.general.string = recording.transcript
+                didCopy = true
+                Analytics.shared.track("transcript_copied")
+            } label: {
+                Label(didCopy ? String(localized: "Copied") : String(localized: "Copy text"), systemImage: didCopy ? "checkmark" : "doc.on.doc")
+            }
+            .buttonStyle(.factorySecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var statusBlock: some View {
         switch recording.status {
         case .done:
             if recording.transcript.isEmpty {
                 Text("No speech found")
                     .font(theme.font(.body))
                     .foregroundStyle(theme.textSecondary)
-            } else {
-                Text(recording.transcript)
-                    .font(theme.font(.body))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button {
-                    UIPasteboard.general.string = recording.transcript
-                    didCopy = true
-                    Analytics.shared.track("transcript_copied")
-                } label: {
-                    Label(didCopy ? String(localized: "Copied") : String(localized: "Copy text"), systemImage: didCopy ? "checkmark" : "doc.on.doc")
-                }
-                .buttonStyle(.factorySecondary)
             }
         case .transcribing:
             HStack(spacing: 12) {
                 ProgressView()
-                Text("Transcribing…")
+                Text(engine.transcribingText)
                     .foregroundStyle(theme.textSecondary)
             }
             .font(theme.font(.body))
         case .waiting:
-            Text(engine.isReady ? String(localized: "In the queue") : String(localized: "The text will appear when the speech model is downloaded."))
-                .font(theme.font(.body))
-                .foregroundStyle(theme.textSecondary)
+            if SpeechModelCard.isNeeded(engine) {
+                SpeechModelCard()
+            } else {
+                Text(engine.isReady ? String(localized: "In the queue") : String(localized: "Starting the speech model…"))
+                    .font(theme.font(.body))
+                    .foregroundStyle(theme.textSecondary)
+            }
         case .failed:
             Text("Could not transcribe")
                 .font(theme.font(.body))
@@ -170,17 +191,12 @@ struct RecordingDetailView: View {
             .factoryCard()
         }
 
-        if !tasks.isInstalled {
-            TaskModelCard()
+        if !tasks.isEnabled {
+            TaskConsentCard()
         } else {
             switch recording.taskStatus {
             case .waiting, .working:
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text("Looking for tasks…")
-                        .foregroundStyle(theme.textSecondary)
-                }
-                .font(theme.font(.body))
+                TaskProgress()
             case .none, .done, .failed:
                 if recording.taskStatus == .failed {
                     Text("Could not find tasks. Try again.")
@@ -200,6 +216,8 @@ struct RecordingDetailView: View {
     }
 
     private func retranscribe() {
+        // After a failure goes on from where it stopped.
+        if recording.status != .failed { engine.forgetPart(of: recording) }
         recording.status = .waiting
         try? context.save()
         Task {
@@ -209,9 +227,15 @@ struct RecordingDetailView: View {
 
     private func delete() {
         player.stop()
-        try? FileManager.default.removeItem(at: recording.fileURL)
-        context.delete(recording)
-        try? context.save()
+        let recording = self.recording
+        let context = self.context
         dismiss()
+        // After the screen has closed: until then it still shows the recording.
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            try? FileManager.default.removeItem(at: recording.fileURL)
+            context.delete(recording)
+            try? context.save()
+        }
     }
 }

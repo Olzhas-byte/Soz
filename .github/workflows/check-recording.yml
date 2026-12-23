@@ -1,0 +1,44 @@
+name: Check recording files
+
+on:
+  push:
+    paths: [experiments/recording/**, .github/workflows/check-recording.yml]
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Kill in the middle, then read
+        run: |
+          set +e
+          swiftc -O experiments/recording/check.swift -o check || exit 1
+          text="Завтра в десять позвонить Тимуру и купить молоко, хлеб и кофе."
+          for i in 1 2 3; do text="$text $text"; done
+          say -v Milena -o voice.aiff "$text"
+          ./check read voice.aiff
+          for kind in m4a aac; do
+            echo "== written and killed: $kind"
+            ./check write killed.$kind voice.aiff
+            ./check read killed.$kind
+          done
+          echo "== cut in the middle of a frame"
+          head -c 60001 killed.aac > cut.aac
+          ./check read cut.aac
+          echo "== moved to m4a"
+          ./check move killed.aac moved.m4a
+          ./check move cut.aac cutmoved.m4a
+          echo "== a long one"
+          for i in $(seq 1 400); do cat killed.aac; done > long.aac
+          ./check read long.aac
+          ./check move long.aac long.m4a
+          echo "== the real recorder"
+          system_profiler SPAudioDataType | head -30
+          for kind in m4a aac; do
+            perl -e 'alarm 20; exec @ARGV' ./check record live.$kind || true
+            ./check read live.$kind
+            perl -e 'alarm 20; exec @ARGV' ./check record stopped.$kind stop || true
+            ./check read stopped.$kind
+          done
+          exit 0
